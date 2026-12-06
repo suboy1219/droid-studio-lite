@@ -55,6 +55,7 @@ export function installApplicationMenu() {
     { role: 'windowMenu' },
     { label: '帮助', submenu: [
       { label: '使用说明', click: () => { void open(`${projectUrl}#readme`); } },
+      { label: 'GitHub 项目主页', click: () => { void open(projectUrl); } },
       { label: '检测更新', click: (item) => { void check(item); } },
       { label: '关于', click: () => { void showMessage({ type: 'info', title: '关于 Droid Studio Lite',
         message: `Droid Studio Lite ${app.getVersion()}`, detail: projectUrl }); } }
