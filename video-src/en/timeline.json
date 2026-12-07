@@ -1,0 +1,150 @@
+{
+  "product": "Droid Studio Lite",
+  "version": "0.1.4",
+  "lang": "en",
+  "width": 1080,
+  "height": 1920,
+  "fps": 30,
+  "voice": {
+    "name": "en-US-AndrewNeural",
+    "rate": "+7%",
+    "pitch": "+0Hz"
+  },
+  "cover_time": 7.0,
+  "total": 43.5,
+  "scenes": [
+    {
+      "id": "s1",
+      "layout": "hook",
+      "kicker": "01 / THE WAIT",
+      "badge": "WAITING",
+      "headline": "One log line.\nA whole IDE?",
+      "vo": "Need one log line, but the IDE needs a whole minute?",
+      "sub": "Need one log line,\nbut your IDE needs a whole minute?",
+      "min": 4.8,
+      "accent": [
+        255,
+        159,
+        69
+      ],
+      "audio": 3.36,
+      "start": 0.0,
+      "dur": 4.8,
+      "vo_at": 0.62
+    },
+    {
+      "id": "s2",
+      "layout": "brand",
+      "kicker": "02 / THE TOOL",
+      "badge": "v0.1.4",
+      "headline": "Debug without\nthe wait.",
+      "vo": "Droid Studio Lite puts everyday debugging into three tools.",
+      "sub": "Droid Studio Lite\nEveryday debugging, three tools.",
+      "min": 5.2,
+      "accent": [
+        61,
+        220,
+        132
+      ],
+      "audio": 3.504,
+      "start": 4.8,
+      "dur": 5.2,
+      "vo_at": 0.62
+    },
+    {
+      "id": "s3",
+      "layout": "logs",
+      "kicker": "03 / LOGS",
+      "badge": "LIVE",
+      "headline": "Logs, live\nand filterable.",
+      "vo": "Live Logcat and HiLog. Filter by level, tag, or keyword. Record what you see into an editable tab.",
+      "sub": "Live Logcat & HiLog\nFilter, record, edit.",
+      "min": 8.0,
+      "accent": [
+        91,
+        157,
+        255
+      ],
+      "audio": 6.888,
+      "start": 10.0,
+      "dur": 8.05,
+      "vo_at": 0.62
+    },
+    {
+      "id": "s4",
+      "layout": "files",
+      "kicker": "04 / FILES",
+      "badge": "ADB + HDC",
+      "headline": "Your device files,\nright here.",
+      "vo": "Browse Android and HarmonyOS files in one place. Even HarmonyOS app sandboxes.",
+      "sub": "Android & HarmonyOS files,\nin one place.",
+      "min": 7.0,
+      "accent": [
+        76,
+        208,
+        197
+      ],
+      "audio": 5.256,
+      "start": 18.05,
+      "dur": 7.0,
+      "vo_at": 0.62
+    },
+    {
+      "id": "s5",
+      "layout": "editor",
+      "kicker": "05 / EDITOR",
+      "badge": "CTRL + S",
+      "headline": "Edit. Save.\nBack to device.",
+      "vo": "Double-click to edit, save, and write straight back to the device.",
+      "sub": "Edit. Save.\nWritten back to the device.",
+      "min": 5.0,
+      "accent": [
+        155,
+        135,
+        255
+      ],
+      "audio": 3.912,
+      "start": 25.05,
+      "dur": 5.05,
+      "vo_at": 0.62
+    },
+    {
+      "id": "s6",
+      "layout": "why",
+      "kicker": "06 / WHY LITE",
+      "badge": "LIGHTWEIGHT",
+      "headline": "No Gradle.\nNo indexing.",
+      "vo": "No Gradle. No project indexing. A lightweight window that opens ready to work.",
+      "sub": "No Gradle. No indexing.\nA lightweight window, ready to work.",
+      "min": 6.2,
+      "accent": [
+        255,
+        184,
+        77
+      ],
+      "audio": 5.112,
+      "start": 30.1,
+      "dur": 6.25,
+      "vo_at": 0.62
+    },
+    {
+      "id": "s7",
+      "layout": "cta",
+      "kicker": "07 / GET STARTED",
+      "badge": "OPEN SOURCE",
+      "headline": "Open. Debug. Done.",
+      "vo": "Droid Studio Lite. Free and open source. Portable for Windows. Find it on GitHub.",
+      "sub": "Free & open source. Portable for Windows.\nGitHub: suboy1219/droid-studio-lite",
+      "min": 6.8,
+      "accent": [
+        61,
+        220,
+        132
+      ],
+      "audio": 6.024,
+      "start": 36.35,
+      "dur": 7.15,
+      "vo_at": 0.62
+    }
+  ]
+}

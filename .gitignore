@@ -5,3 +5,7 @@ release/
 release-build/
 logcat-*.txt
 *.log
+
+# generated video audio
+video-src/assets/
+__pycache__/

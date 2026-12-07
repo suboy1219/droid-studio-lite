@@ -1,0 +1,150 @@
+{
+  "product": "Droid Studio Lite",
+  "version": "0.1.4",
+  "lang": "zh",
+  "width": 1080,
+  "height": 1920,
+  "fps": 30,
+  "voice": {
+    "name": "zh-CN-YunxiNeural",
+    "rate": "+14%",
+    "pitch": "-1Hz"
+  },
+  "cover_time": 7.4,
+  "total": 46.2,
+  "scenes": [
+    {
+      "id": "s1",
+      "layout": "hook",
+      "kicker": "01 / THE WAIT",
+      "badge": "WAITING",
+      "headline": "只为一行日志，\n又打开了整个 IDE？",
+      "vo": "为了看一眼日志，又要等 IDE 启动？",
+      "sub": "为了看一眼日志，\n又要等 IDE 启动？",
+      "min": 4.8,
+      "accent": [
+        255,
+        159,
+        69
+      ],
+      "audio": 3.408,
+      "start": 0.0,
+      "dur": 4.8,
+      "vo_at": 0.62
+    },
+    {
+      "id": "s2",
+      "layout": "brand",
+      "kicker": "02 / THE TOOL",
+      "badge": "v0.1.4",
+      "headline": "调试，不必等 IDE",
+      "vo": "Droid Studio Lite，把日常调试缩成三个工具。",
+      "sub": "Droid Studio Lite\n把日常调试缩成三个工具",
+      "min": 5.3,
+      "accent": [
+        61,
+        220,
+        132
+      ],
+      "audio": 4.032,
+      "start": 4.8,
+      "dur": 5.3,
+      "vo_at": 0.62
+    },
+    {
+      "id": "s3",
+      "layout": "logs",
+      "kicker": "03 / LOGS",
+      "badge": "LIVE",
+      "headline": "日志，实时到场",
+      "vo": "Logcat 和 HiLog 实时滚动，级别、Tag、关键字都能筛。记录一下，日志就能编辑保存。",
+      "sub": "Logcat / HiLog 实时滚动\n筛选、记录、导出一气呵成",
+      "min": 8.2,
+      "accent": [
+        91,
+        157,
+        255
+      ],
+      "audio": 8.04,
+      "start": 10.1,
+      "dur": 9.2,
+      "vo_at": 0.62
+    },
+    {
+      "id": "s4",
+      "layout": "files",
+      "kicker": "04 / FILES",
+      "badge": "ADB + HDC",
+      "headline": "设备文件，\n伸手就能拿",
+      "vo": "设备文件直接浏览，Android 和鸿蒙都支持，鸿蒙应用沙箱也能进。",
+      "sub": "浏览 Android / 鸿蒙文件\n鸿蒙沙箱也能直接进",
+      "min": 7.3,
+      "accent": [
+        76,
+        208,
+        197
+      ],
+      "audio": 6.048,
+      "start": 19.3,
+      "dur": 7.3,
+      "vo_at": 0.62
+    },
+    {
+      "id": "s5",
+      "layout": "editor",
+      "kicker": "05 / EDITOR",
+      "badge": "CTRL + S",
+      "headline": "改完即存，\n直接回写设备",
+      "vo": "双击打开，改完保存，自动回写设备。",
+      "sub": "双击打开，改完保存\n自动回写设备",
+      "min": 5.1,
+      "accent": [
+        155,
+        135,
+        255
+      ],
+      "audio": 3.84,
+      "start": 26.6,
+      "dur": 5.1,
+      "vo_at": 0.62
+    },
+    {
+      "id": "s6",
+      "layout": "why",
+      "kicker": "06 / WHY LITE",
+      "badge": "LIGHTWEIGHT",
+      "headline": "不启动 Gradle\n不加载项目索引",
+      "vo": "不启动 Gradle，不建索引，一个轻量窗口，打开就能干活。",
+      "sub": "不启动 Gradle，不建索引\n一个窗口，打开就能干活",
+      "min": 6.5,
+      "accent": [
+        255,
+        184,
+        77
+      ],
+      "audio": 5.04,
+      "start": 31.7,
+      "dur": 6.5,
+      "vo_at": 0.62
+    },
+    {
+      "id": "s7",
+      "layout": "cta",
+      "kicker": "07 / GET STARTED",
+      "badge": "OPEN SOURCE",
+      "headline": "打开就能调试",
+      "vo": "Droid Studio Lite，免费开源，Windows 免安装。在 GitHub 搜索 Droid Studio Lite。",
+      "sub": "免费开源 · Windows 免安装\nGitHub 搜索 droid-studio-lite",
+      "min": 7.4,
+      "accent": [
+        61,
+        220,
+        132
+      ],
+      "audio": 6.864,
+      "start": 38.2,
+      "dur": 8.0,
+      "vo_at": 0.62
+    }
+  ]
+}
