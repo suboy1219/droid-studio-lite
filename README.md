@@ -4,28 +4,35 @@
 
 [English](README.en.md) | 简体中文
 
-一个轻量的 Android 开发辅助工具，只保留日常调试里最常用的三件事：**Logcat**、**Device Explorer**、**文本编辑器**。
+一个轻量的 Android / HarmonyOS 开发辅助工具，只保留日常调试里最常用的三件事：**Logcat / HiLog**、**Device Explorer**、**文本编辑器**。
 
-不启动 Gradle，不加载项目索引，打开就能看日志、翻设备文件、改几行代码。
+不启动 Gradle / Hvigor，不加载项目索引，打开就能看日志、翻设备文件、改几行代码。
 
 ![总览](docs/screenshots/overview.png)
 
 ## 功能
 
-### Logcat
+### Logcat / HiLog
 
-- 实时流式日志，支持级别（V/D/I/W/E/F）、tag、关键字、pid 过滤
+- 实时日志（Android 流式，HarmonyOS 每秒增量），支持级别（V/D/I/W/E/F）、tag、关键字、pid 过滤
+- Android 使用 `adb logcat`，HarmonyOS 使用 `hdc` + `hilog`
 - 暂停 / 恢复、自动跟随最新、清空设备日志、导出为 txt
 - 点击「记录」将当前筛选的全部日志复制到新的编辑器标签页，支持独立编辑、搜索和保存
 - 点击选中行、`Shift` 连选；`Ctrl+C` 或右键菜单复制整行、消息、tag、选中文本
-- 断线自动重连，首屏只取最近约 4000 行，界面最多保留 3 万行
+- 断线自动重连；Android 首屏约 4000 行，HarmonyOS 约 1500 行，界面最多保留 3 万行
 - 虚拟滚动，几万行也不卡
+
+> HarmonyOS 的 HiLog 采用每秒读取尾部 1500 行的增量方式，避免 `hilog` 回放整段历史缓冲区；极端高频日志下可能跳过个别行。
 
 ![Logcat 过滤](docs/screenshots/logcat-filter.png)
 
 ### Device Explorer
 
-- 浏览设备目录，默认 `/sdcard`，支持路径直达、面包屑、上级目录
+- 同时支持 Android（adb）与 HarmonyOS（hdc）设备
+- 浏览设备目录：Android 默认 `/sdcard`，HarmonyOS 默认 `/data/local/tmp`
+- 设备下拉框会标注 Android / HarmonyOS；切换设备后，日志与文件面板同步更新
+- 鸿蒙「应用沙箱」：选择 debug 签名的应用，浏览 `cache` / `files` / `preferences` 等沙箱目录
+- 支持路径直达、面包屑、上级目录
 - 新建文件夹、上传、下载到本地、删除（二次确认）
 - 双击文本文件直接在编辑器中打开
 - 无权限目录会给出明确提示，而不是静默失败
@@ -33,9 +40,9 @@
 ### 文本编辑器
 
 - CodeMirror 6：行号、语法高亮、查找替换、自动换行、括号匹配
-- 支持 JS / TS / JSX / JSON / XML / HTML / Java / Kotlin / Gradle
+- 支持 JS / TS / JSX / JSON / XML / HTML / Java / Kotlin / Gradle / ArkTS（`.ets`）
 - 多标签，本地文件与设备文件共用一个工作区
-- 设备文件保存走 `pull → 编辑 → push`，并保留原文件权限位
+- 设备文件保存走 `pull → 编辑 → push`（HarmonyOS 为 `file recv → 编辑 → file send`）；Android 保留原文件权限位，HarmonyOS 沙箱内使用 HDC 默认权限位
 
 ![编辑器](docs/screenshots/editor-xml.png)
 
@@ -43,9 +50,12 @@
 
 ### 直接运行
 
-1. 确保本机已安装 `adb`（Android SDK Platform-Tools）
-2. 手机开启「USB 调试」并授权本机
-3. 双击 `DroidStudioLite-0.1.2.exe`
+1. Android：确保本机已安装 `adb`（Android SDK Platform-Tools）
+2. HarmonyOS：确保本机已安装 `hdc`（DevEco Studio 或 HarmonyOS SDK 自带）
+3. 手机开启「USB 调试」并授权本机
+4. 双击 `DroidStudioLite-0.1.4.exe`
+
+HarmonyOS 首次通过 HDC 连接时，需要在设备弹窗中点击「信任 / 始终信任」。
 
 首次启动会解压到临时目录，比安装版稍慢几秒，之后正常。
 
@@ -90,18 +100,30 @@ $env:ELECTRON_BUILDER_BINARIES_MIRROR='https://npmmirror.com/mirrors/electron-bu
 3. 系统 `PATH`
 4. `%LOCALAPPDATA%\Android\Sdk` 及常见安装目录
 
+## hdc 查找顺序
+
+1. 应用内手动指定（工具栏「hdc 设置」）
+2. `HDC_PATH`
+3. `DEVECO_SDK_HOME` / `HOS_SDK_HOME` / `OHOS_SDK_HOME` / `HARMONYOS_HOME`
+4. 系统 `PATH`
+5. DevEco Studio / Command Line Tools 的常见 SDK 目录
+
 ## 环境要求
 
 - Windows 10 / 11（代码本身跨平台，但目前只在 Windows 上验证与打包）
-- 本机可用的 `adb`
+- 本机可用的 `adb` 和/或 `hdc`
 - 设备已开启 USB 调试
 
 ## 已知限制
 
 - 非 root 设备无法浏览 `/data/data` 下其他应用的私有目录，这是 Android 权限模型限制。
 - 设备文件写入只对 shell 用户有权限的位置生效（如 `/sdcard`、`/data/local/tmp`）。
+- HarmonyOS NEXT 不运行 Android 应用，也不提供 `adb` / `logcat`，必须使用 `hdc`。
+- HarmonyOS 应用沙箱通过 `hdc shell -b <bundle>` / `file send|recv -b` 访问，仅支持 **debug 签名** 的应用；release 应用会被系统拒绝。
+- 沙箱内 `chmod` 受系统限制，编辑保存后的文件使用 HDC 的默认权限位。
 - 编辑器上限 8 MB，二进制文件会被拒绝打开。
-- Logcat 界面最多保留 3 万行，更早的日志需通过「导出」保存。
+- Logcat / HiLog 界面最多保留 3 万行，更早的日志需通过「导出」保存。
+- HiLog 以 1 秒间隔读取尾部 1500 行，极高频日志可能被设备的 hilog 流控丢弃。
 - 便携版 exe 未做代码签名，首次运行可能出现 SmartScreen 提示。
 
 ## 技术栈
@@ -116,6 +138,9 @@ Electron 33 · React 18 · TypeScript · Vite · CodeMirror 6 · esbuild
 
 [MIT](LICENSE)
 
-## 检测更新
+## 帮助与更新
 
-在窗口中选择 **帮助 → 检测更新**。程序会比较当前版本和本项目 GitHub 最新正式发布版；发现新版后可选择打开发布页下载。无正式发布版或网络失败时会显示提示。
+- **帮助 → 使用说明**：打开本项目 README
+- **帮助 → GitHub 项目主页**：打开源码仓库
+- **帮助 → 检测更新**：比较当前版本与 GitHub 最新正式发布版，发现新版后可打开发布页下载；无正式发布版或网络失败时会显示提示
+- **帮助 → 关于**：查看当前版本

@@ -6,18 +6,22 @@ const api = {
   adbStatus: () => ipcRenderer.invoke('adb:status'),
   setAdbPath: (adbPath: string) => ipcRenderer.invoke('adb:setPath', adbPath),
   pickAdbFile: () => ipcRenderer.invoke('adb:pick'),
+  hdcStatus: () => ipcRenderer.invoke('hdc:status'),
+  setHdcPath: (hdcPath: string) => ipcRenderer.invoke('hdc:setPath', hdcPath),
+  pickHdcFile: () => ipcRenderer.invoke('hdc:pick'),
 
   listDevices: () => ipcRenderer.invoke('devices:list'),
+  listApps: (deviceId: string) => ipcRenderer.invoke('apps:list', deviceId),
   onDevices: (callback: (devices: unknown[]) => void): Unsubscribe => {
     const handler = (_event: unknown, devices: unknown[]) => callback(devices);
     ipcRenderer.on('devices:changed', handler);
     return () => ipcRenderer.off('devices:changed', handler);
   },
 
-  startLogcat: (options: { serial: string; buffers: string[] }) =>
+  startLogcat: (options: { deviceId: string; buffers: string[] }) =>
     ipcRenderer.invoke('logcat:start', options),
   stopLogcat: () => ipcRenderer.invoke('logcat:stop'),
-  clearLogcat: (serial: string) => ipcRenderer.invoke('logcat:clear', serial),
+  clearLogcat: (deviceId: string) => ipcRenderer.invoke('logcat:clear', deviceId),
   onLogcatBatch: (callback: (batch: unknown[]) => void): Unsubscribe => {
     const handler = (_event: unknown, batch: unknown[]) => callback(batch);
     ipcRenderer.on('logcat:batch', handler);
@@ -29,15 +33,20 @@ const api = {
     return () => ipcRenderer.off('logcat:status', handler);
   },
 
-  fsList: (serial: string, dir: string) => ipcRenderer.invoke('fs:list', serial, dir),
-  fsReadText: (serial: string, target: string) =>
-    ipcRenderer.invoke('fs:readText', serial, target),
-  fsWriteText: (serial: string, target: string, content: string) =>
-    ipcRenderer.invoke('fs:writeText', serial, target, content),
-  fsDelete: (serial: string, paths: string[]) => ipcRenderer.invoke('fs:delete', serial, paths),
-  fsMkdir: (serial: string, dir: string) => ipcRenderer.invoke('fs:mkdir', serial, dir),
-  fsPull: (serial: string, remote: string) => ipcRenderer.invoke('fs:pull', serial, remote),
-  fsPush: (serial: string, remoteDir: string) => ipcRenderer.invoke('fs:push', serial, remoteDir),
+  fsList: (deviceId: string, dir: string, bundle?: string) =>
+    ipcRenderer.invoke('fs:list', deviceId, dir, bundle),
+  fsReadText: (deviceId: string, target: string, bundle?: string) =>
+    ipcRenderer.invoke('fs:readText', deviceId, target, bundle),
+  fsWriteText: (deviceId: string, target: string, content: string, bundle?: string) =>
+    ipcRenderer.invoke('fs:writeText', deviceId, target, content, bundle),
+  fsDelete: (deviceId: string, paths: string[], bundle?: string) =>
+    ipcRenderer.invoke('fs:delete', deviceId, paths, bundle),
+  fsMkdir: (deviceId: string, dir: string, bundle?: string) =>
+    ipcRenderer.invoke('fs:mkdir', deviceId, dir, bundle),
+  fsPull: (deviceId: string, remote: string, bundle?: string) =>
+    ipcRenderer.invoke('fs:pull', deviceId, remote, bundle),
+  fsPush: (deviceId: string, remoteDir: string, bundle?: string) =>
+    ipcRenderer.invoke('fs:push', deviceId, remoteDir, bundle),
 
   openLocalText: () => ipcRenderer.invoke('local:open'),
   readLocalText: (filePath: string) => ipcRenderer.invoke('local:read', filePath),

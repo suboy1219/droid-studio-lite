@@ -48,7 +48,7 @@ button {
 .toolbar {
   display: flex;
   align-items: center;
-  gap: 18px;
+  gap: 12px;
   height: 46px;
   padding: 0 14px;
   background: var(--panel);
@@ -111,7 +111,24 @@ button {
 }
 
 .select {
-  min-width: 240px;
+  min-width: 200px;
+  max-width: 300px;
+}
+
+.platform-badge {
+  padding: 1px 6px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--panel-3);
+  color: var(--muted);
+  font-size: 10px;
+  white-space: nowrap;
+}
+
+.platform-badge.harmony {
+  color: #7cc7ff;
+  background: rgba(64, 158, 255, 0.12);
+  border-color: rgba(64, 158, 255, 0.32);
 }
 
 .input-xs {
@@ -297,6 +314,89 @@ button {
 
 .icon-danger:hover:not(:disabled) {
   color: var(--danger);
+}
+
+.icon-btn.icon-active {
+  color: #7cc7ff;
+  background: rgba(64, 158, 255, 0.14);
+}
+
+.sandbox-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0 10px 8px;
+  padding: 8px;
+  border: 1px solid rgba(64, 158, 255, 0.28);
+  border-radius: 6px;
+  background: rgba(64, 158, 255, 0.06);
+}
+
+.sandbox-panel-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11.5px;
+}
+
+.sandbox-panel .input {
+  width: 100%;
+}
+
+.sandbox-panel-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.sandbox-tip {
+  color: var(--muted);
+  font-size: 10.5px;
+  line-height: 1.45;
+}
+
+.sandbox-active {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 10px 6px;
+  padding: 4px 6px;
+  border: 1px solid rgba(64, 158, 255, 0.32);
+  border-radius: 5px;
+  background: rgba(64, 158, 255, 0.1);
+  font-size: 11px;
+}
+
+.sandbox-badge {
+  padding: 1px 4px;
+  border-radius: 3px;
+  background: #2c5f8a;
+  color: #b9e2ff;
+  font-size: 9.5px;
+  font-weight: 700;
+}
+
+.sandbox-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #8dc9f5;
+  font-family: Consolas, 'Cascadia Mono', monospace;
+}
+
+.sandbox-exit {
+  padding: 0 2px;
+  background: none;
+  border: none;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.sandbox-exit:hover {
+  color: var(--text);
 }
 
 .explorer-path {

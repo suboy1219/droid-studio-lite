@@ -1,6 +1,9 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { StringDecoder } from 'node:string_decoder';
-import { adbBinary } from './adb';
+import { adbBinary, adbExec } from './adb';
+import { hdcExec } from './hdc';
+import { parseDeviceId, parseHilogLine, type RawLogEntry } from './parsers';
+import type { DevicePlatform } from './deviceTypes';
 
 export interface LogEntry {
   id: number;
@@ -14,6 +17,7 @@ export interface LogEntry {
 }
 
 export interface LogcatOptions {
+  platform: DevicePlatform;
   serial: string;
   buffers: string[];
 }
@@ -21,8 +25,18 @@ export interface LogcatOptions {
 const HEADER =
   /^(\d{2}-\d{2})\s+(\d{2}:\d{2}:\d{2}\.\d{3})\s+(\d+)\s+(\d+)\s+([VDIWEFA])\s+(.*?)\s*:\s?([\s\S]*)$/;
 
+const HILOG_TAIL_LINES = 1500;
+const HILOG_POLL_MS = 1000;
+
 type Emit = (batch: LogEntry[]) => void;
 type Status = (state: string, detail?: string) => void;
+
+function isHilogSelfNoise(entry: RawLogEntry): boolean {
+  if (!/\/PARAM$/.test(entry.tag)) return false;
+  return /hilog\.debug\.on|persist\.init\.debug\.loglevel|const\.logsystem\.versiontype|SystemReadParam failed|Selinux check name (?:hilog|persist\.init\.debug|const\.logsystem)/i.test(
+    entry.message
+  );
+}
 
 export class LogcatSession {
   private proc: ChildProcess | null = null;
@@ -37,6 +51,11 @@ export class LogcatSession {
   private warmupUntil = 0;
   private warmup: LogEntry[] = [];
   private warmupTimer: NodeJS.Timeout | null = null;
+  private pollTimer: NodeJS.Timeout | null = null;
+  private polling = false;
+  private pollFailures = 0;
+  private previousSnapshot = new Set<string>();
+  private generation = 0;
 
   constructor(
     private readonly userDataDir: string,
@@ -45,9 +64,24 @@ export class LogcatSession {
   ) {}
 
   start(options: LogcatOptions) {
+    this.generation += 1;
     this.options = options;
     this.stopped = false;
     this.retries = 0;
+    this.pollFailures = 0;
+    if (this.exitTimer) {
+      clearTimeout(this.exitTimer);
+      this.exitTimer = null;
+    }
+    if (this.pollTimer) {
+      clearInterval(this.pollTimer);
+      this.pollTimer = null;
+    }
+    if (options.platform === 'harmony') {
+      this.startHilogPolling();
+      return;
+    }
+
     this.warmupUntil = Date.now() + 1500;
     this.warmup = [];
     if (this.warmupTimer) clearTimeout(this.warmupTimer);
@@ -56,7 +90,13 @@ export class LogcatSession {
   }
 
   stop() {
+    this.generation += 1;
     this.stopped = true;
+    if (this.pollTimer) {
+      clearInterval(this.pollTimer);
+      this.pollTimer = null;
+    }
+    this.previousSnapshot.clear();
     if (this.exitTimer) {
       clearTimeout(this.exitTimer);
       this.exitTimer = null;
@@ -76,24 +116,100 @@ export class LogcatSession {
   }
 
   isRunning() {
-    return Boolean(this.proc) && !this.stopped;
+    return Boolean(this.proc || this.pollTimer) && !this.stopped;
+  }
+
+  private startHilogPolling() {
+    this.status('running', this.options?.serial);
+    this.previousSnapshot.clear();
+    this.pollFailures = 0;
+    void this.pollHilog();
+    this.pollTimer = setInterval(() => void this.pollHilog(), HILOG_POLL_MS);
+  }
+
+  private async pollHilog() {
+    if (this.stopped || this.polling || !this.options) return;
+    const generation = this.generation;
+    const serial = this.options.serial;
+    this.polling = true;
+    try {
+      const result = await hdcExec(
+        this.userDataDir,
+        ['shell', `hilog -v time -z ${HILOG_TAIL_LINES}`],
+        serial,
+        8000
+      );
+      if (this.stopped || generation !== this.generation) return;
+
+      const signatures = new Set<string>();
+      const batch: LogEntry[] = [];
+      let parsedCount = 0;
+      for (const rawLine of result.stdout.split(/\r?\n/)) {
+        const line = rawLine.replace(/\r$/, '');
+        const entry = parseHilogLine(line);
+        if (!entry) continue;
+        parsedCount += 1;
+        signatures.add(line);
+        if (isHilogSelfNoise(entry)) continue;
+        if (this.previousSnapshot.has(line)) continue;
+        batch.push({ id: ++this.seq, ...entry });
+      }
+
+      const text = `${result.stdout}${result.stderr}`;
+      const failed =
+        result.code !== 0 ||
+        /\[fail\]|connect server failed|device not found|not connected/i.test(text);
+      if (failed && !parsedCount) {
+        this.pollFailures += 1;
+        if (this.pollFailures > 12) {
+          this.status('error', '多次读取 HiLog 失败，已停止');
+          if (this.pollTimer) {
+            clearInterval(this.pollTimer);
+            this.pollTimer = null;
+          }
+          return;
+        }
+        this.status('disconnected', text.trim() || '读取 HiLog 失败');
+        return;
+      }
+
+      this.previousSnapshot = signatures;
+      const recovering = this.pollFailures > 0;
+      this.pollFailures = 0;
+      if (recovering) this.status('running', serial);
+      if (batch.length) this.emit(batch);
+    } catch (error) {
+      if (!this.stopped && generation === this.generation) {
+        this.pollFailures += 1;
+        if (this.pollFailures > 12) {
+          this.status('error', (error as Error).message || '多次读取 HiLog 失败，已停止');
+          if (this.pollTimer) {
+            clearInterval(this.pollTimer);
+            this.pollTimer = null;
+          }
+          return;
+        }
+        this.status('disconnected', (error as Error).message);
+      }
+    } finally {
+      this.polling = false;
+    }
   }
 
   private spawnProc() {
     if (!this.options) return;
     let bin: string;
+    let args: string[];
     try {
       bin = adbBinary(this.userDataDir);
+      args = ['-s', this.options.serial, 'logcat', '-v', 'threadtime'];
+      for (const buffer of this.options.buffers) {
+        args.push('-b', buffer);
+      }
     } catch (error) {
       this.status('error', (error as Error).message);
       return;
     }
-
-    const args = ['-s', this.options.serial, 'logcat', '-v', 'threadtime'];
-    for (const buffer of this.options.buffers) {
-      args.push('-b', buffer);
-    }
-
 
     const proc = spawn(bin, args, { windowsHide: true });
     this.proc = proc;
@@ -138,23 +254,16 @@ export class LogcatSession {
 
   private consumeLine(line: string) {
     if (!line) return;
-    const match = HEADER.exec(line);
-    if (!match) {
+    const parsed = this.parseLogcatLine(line);
+    if (!parsed) {
       if (this.lastEntry) {
         this.lastEntry.message += `\n${line}`;
       }
       return;
     }
-    const [, date, time, pid, tid, level, rawTag, message] = match;
     const entry: LogEntry = {
       id: ++this.seq,
-      date,
-      time,
-      pid: Number(pid),
-      tid: Number(tid),
-      level,
-      tag: rawTag.trim(),
-      message
+      ...parsed
     };
     this.lastEntry = entry;
     if (Date.now() < this.warmupUntil) {
@@ -177,6 +286,21 @@ export class LogcatSession {
     }
   }
 
+  private parseLogcatLine(line: string): RawLogEntry | null {
+    const match = HEADER.exec(line);
+    if (!match) return null;
+    const [, date, time, pid, tid, level, rawTag, message] = match;
+    return {
+      date,
+      time,
+      pid: Number(pid),
+      tid: Number(tid),
+      level,
+      tag: rawTag.trim(),
+      message
+    };
+  }
+
   private flush() {
     if (this.timer) {
       clearTimeout(this.timer);
@@ -196,4 +320,18 @@ export class LogcatSession {
     this.warmup = [];
     this.emit(batch);
   }
+}
+
+export async function clearDeviceLogs(
+  userDataDir: string,
+  deviceId: string
+): Promise<{ ok: boolean; detail: string }> {
+  const { platform, serial } = parseDeviceId(deviceId);
+  const result =
+    platform === 'harmony'
+      ? await hdcExec(userDataDir, ['shell', 'hilog -r'], serial, 10000)
+      : await adbExec(userDataDir, ['logcat', '-c'], serial, 10000);
+  const detail = `${result.stdout}${result.stderr}`.trim();
+  const ok = result.code === 0 && !/\[fail\]|permission denied|error/i.test(detail);
+  return { ok, detail };
 }

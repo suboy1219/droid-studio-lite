@@ -1,5 +1,9 @@
+export type DevicePlatform = 'android' | 'harmony';
+
 export interface DeviceInfo {
+  id: string;
   serial: string;
+  platform: DevicePlatform;
   state: string;
   model?: string;
   product?: string;
@@ -35,11 +39,18 @@ export interface EditorTab {
   name: string;
   content: string;
   dirty: boolean;
-  serial?: string;
+  deviceId?: string;
+  bundle?: string;
 }
 
 export interface AdbStatus {
   adbPath: string | null;
+  version: string | null;
+  ok: boolean;
+}
+
+export interface HdcStatus {
+  hdcPath: string | null;
   version: string | null;
   ok: boolean;
 }

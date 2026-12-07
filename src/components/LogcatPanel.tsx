@@ -20,7 +20,8 @@ interface Props {
   entries: LogEntry[];
   state: LogcatState;
   detail: string;
-  serial: string;
+  deviceId: string;
+  logName: string;
   onClear: () => void;
   onExport: (lines: LogEntry[]) => void;
   onRecord: (content: string) => void;
@@ -32,7 +33,8 @@ export default function LogcatPanel({
   entries,
   state,
   detail,
-  serial,
+  deviceId,
+  logName,
   onClear,
   onExport,
   onRecord,
@@ -272,7 +274,7 @@ export default function LogcatPanel({
           >
             记录
           </button>
-          <button className="btn btn-sm" onClick={onClear} disabled={!serial}>
+          <button className="btn btn-sm" onClick={onClear} disabled={!deviceId}>
             清空
           </button>
           <button
@@ -283,11 +285,11 @@ export default function LogcatPanel({
             导出
           </button>
           {state === 'running' || state === 'disconnected' ? (
-            <button className="btn btn-sm" onClick={onStop} disabled={!serial}>
+            <button className="btn btn-sm" onClick={onStop} disabled={!deviceId}>
               停止
             </button>
           ) : (
-            <button className="btn btn-sm" onClick={onRestart} disabled={!serial}>
+            <button className="btn btn-sm" onClick={onRestart} disabled={!deviceId}>
               开始
             </button>
           )}
@@ -313,7 +315,7 @@ export default function LogcatPanel({
       >
         {!total && (
           <div className="empty-hint">
-            {serial ? '等待日志输出…' : '请先连接设备'}
+            {deviceId ? `等待 ${logName} 输出…` : '请先连接设备'}
           </div>
         )}
         <div className="logcat-canvas" style={{ height: total * ROW_HEIGHT }}>

@@ -3,18 +3,29 @@ import type { MouseEvent as ReactMouseEvent } from 'react';
 import DeviceExplorer from './components/DeviceExplorer';
 import LogcatPanel from './components/LogcatPanel';
 import EditorPane from './components/EditorPane';
-import type { AdbStatus, DeviceInfo, EditorTab, LogEntry, LogcatState, RemoteEntry } from './types';
+import type {
+  AdbStatus,
+  DeviceInfo,
+  EditorTab,
+  HdcStatus,
+  LogEntry,
+  LogcatState,
+  RemoteEntry
+} from './types';
 import { redact } from './lib/redact';
 
 const MAX_LINES = 30000;
 
-const errText = (error: unknown) =>
-  error instanceof Error ? error.message : String(error ?? '未知错误');
+const errText = (error: unknown) => {
+  const message = error instanceof Error ? error.message : String(error ?? '未知错误');
+  return message.replace(/^Error invoking remote method '[^']+':\s*(Error:\s*)?/, '');
+};
 
 export default function App() {
   const [adb, setAdb] = useState<AdbStatus | null>(null);
+  const [hdc, setHdc] = useState<HdcStatus | null>(null);
   const [devices, setDevices] = useState<DeviceInfo[]>([]);
-  const [serial, setSerial] = useState('');
+  const [deviceId, setDeviceId] = useState('');
   const [entries, setEntries] = useState<LogEntry[]>([]);
   const [logState, setLogState] = useState<LogcatState>('idle');
   const [logDetail, setLogDetail] = useState('');
@@ -44,6 +55,9 @@ export default function App() {
     window.api.adbStatus().then((status) => {
       if (alive) setAdb(status);
     });
+    window.api.hdcStatus().then((status) => {
+      if (alive) setHdc(status);
+    });
     window.api.listDevices().then((list) => {
       if (alive) setDevices(list);
     });
@@ -69,18 +83,18 @@ export default function App() {
 
   useEffect(() => {
     if (!devices.length) {
-      if (serial) setSerial('');
+      if (deviceId) setDeviceId('');
       return;
     }
-    const stillThere = devices.some((device) => device.serial === serial);
+    const stillThere = devices.some((device) => device.id === deviceId);
     if (!stillThere) {
       const first = devices.find((device) => device.state === 'device') ?? devices[0];
-      setSerial(first.serial);
+      setDeviceId(first.id);
     }
-  }, [devices, serial]);
+  }, [devices, deviceId]);
 
   useEffect(() => {
-    if (!serial) {
+    if (!deviceId) {
       setLogState('idle');
       setEntries([]);
       return;
@@ -88,22 +102,22 @@ export default function App() {
     setEntries([]);
     setLogDetail('');
     setLogState('running');
-    window.api.startLogcat({ serial, buffers: ['main', 'system', 'crash'] }).catch((error) => {
+    window.api.startLogcat({ deviceId, buffers: ['main', 'system', 'crash'] }).catch((error) => {
       setLogState('error');
       setLogDetail(errText(error));
     });
-  }, [serial]);
+  }, [deviceId]);
 
   const restartLogcat = useCallback(async () => {
-    if (!serial) return;
+    if (!deviceId) return;
     setEntries([]);
     try {
-      await window.api.startLogcat({ serial, buffers: ['main', 'system', 'crash'] });
+      await window.api.startLogcat({ deviceId, buffers: ['main', 'system', 'crash'] });
       setLogState('running');
     } catch (error) {
       notify(errText(error));
     }
-  }, [serial, notify]);
+  }, [deviceId, notify]);
 
   const stopLogcat = useCallback(async () => {
     await window.api.stopLogcat();
@@ -112,10 +126,10 @@ export default function App() {
 
   const clearLogcat = useCallback(async () => {
     setEntries([]);
-    if (!serial) return;
-    const result = await window.api.clearLogcat(serial);
+    if (!deviceId) return;
+    const result = await window.api.clearLogcat(deviceId);
     if (!result.ok) notify(result.detail || '清空设备日志失败');
-  }, [serial, notify]);
+  }, [deviceId, notify]);
 
   const exportLogs = useCallback(
     async (lines: LogEntry[]) => {
@@ -128,24 +142,29 @@ export default function App() {
         )
         .join('\n');
       const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
-      const result = await window.api.exportLog(text, `logcat-${stamp}.txt`);
+      const prefix = deviceId.startsWith('hdc:') ? 'hilog' : 'logcat';
+      const result = await window.api.exportLog(text, `${prefix}-${stamp}.txt`);
       if (result.ok) notify(`已导出到 ${result.path}`);
     },
-    [notify]
+    [deviceId, notify]
   );
 
   const openRemoteFile = useCallback(
-    async (entry: RemoteEntry) => {
-      if (entry.isDir || !serial) return;
+    async (entry: RemoteEntry, bundle?: string) => {
+      if (entry.isDir || !deviceId) return;
       const existing = tabs.find(
-        (tab) => tab.kind === 'remote' && tab.serial === serial && tab.path === entry.path
+        (tab) =>
+          tab.kind === 'remote' &&
+          tab.deviceId === deviceId &&
+          tab.path === entry.path &&
+          tab.bundle === bundle
       );
       if (existing) {
         setActiveTabId(existing.id);
         return;
       }
       try {
-        const content = await window.api.fsReadText(serial, entry.path);
+        const content = await window.api.fsReadText(deviceId, entry.path, bundle);
         const tab: EditorTab = {
           id: crypto.randomUUID(),
           kind: 'remote',
@@ -153,7 +172,8 @@ export default function App() {
           name: entry.name,
           content,
           dirty: false,
-          serial
+          deviceId,
+          bundle
         };
         setTabs((prev) => [...prev, tab]);
         setActiveTabId(tab.id);
@@ -161,7 +181,7 @@ export default function App() {
         notify(errText(error));
       }
     },
-    [tabs, serial, notify]
+    [tabs, deviceId, notify]
   );
 
   const recordLogs = useCallback((content: string) => {
@@ -177,13 +197,13 @@ export default function App() {
       id: crypto.randomUUID(),
       kind: 'snapshot',
       path: '',
-      name: `logcat-${stamp}.txt`,
+      name: `${deviceId.startsWith('hdc:') ? 'hilog' : 'logcat'}-${stamp}.txt`,
       content,
       dirty: true
     };
     setTabs((prev) => [...prev, tab]);
     setActiveTabId(tab.id);
-  }, []);
+  }, [deviceId]);
 
   const openLocalFiles = useCallback(async () => {
     try {
@@ -240,8 +260,8 @@ export default function App() {
           );
           notify(`已保存 ${path}`);
           return;
-        } else if (tab.kind === 'remote' && tab.serial) {
-          await window.api.fsWriteText(tab.serial, tab.path, tab.content);
+        } else if (tab.kind === 'remote' && tab.deviceId) {
+          await window.api.fsWriteText(tab.deviceId, tab.path, tab.content, tab.bundle);
         } else {
           await window.api.saveLocalText(tab.path, tab.content);
         }
@@ -317,6 +337,18 @@ export default function App() {
     }
   }, [notify]);
 
+  const chooseHdc = useCallback(async () => {
+    try {
+      const result = await window.api.pickHdcFile();
+      if (result) {
+        setHdc(result);
+        notify(result.ok ? `hdc 已切换：${result.version}` : '该路径下无法运行 hdc');
+      }
+    } catch (error) {
+      notify(errText(error));
+    }
+  }, [notify]);
+
   const startDrag = (
     kind: 'explorer' | 'log',
     event: ReactMouseEvent,
@@ -347,7 +379,8 @@ export default function App() {
     window.addEventListener('mouseup', onUp);
   };
 
-  const currentDevice = devices.find((device) => device.serial === serial);
+  const currentDevice = devices.find((device) => device.id === deviceId);
+  const logName = currentDevice?.platform === 'harmony' ? 'HiLog' : 'Logcat';
 
   return (
     <div className="app">
@@ -364,17 +397,26 @@ export default function App() {
           <select
             id="device-select"
             className="select"
-            value={serial}
-            onChange={(event) => setSerial(event.target.value)}
+            value={deviceId}
+            onChange={(event) => setDeviceId(event.target.value)}
           >
             {!devices.length && <option value="">未检测到设备</option>}
             {devices.map((device) => (
-              <option key={device.serial} value={device.serial}>
-                {redact(device.model ?? device.serial)} · {redact(device.serial)}
+              <option key={device.id} value={device.id}>
+                {device.platform === 'harmony' ? '鸿蒙' : 'Android'} ·{' '}
+                {device.model && device.model !== device.serial
+                  ? `${redact(device.model)} · `
+                  : ''}
+                {redact(device.serial)}
                 {device.state !== 'device' ? ` (${device.state})` : ''}
               </option>
             ))}
           </select>
+          {currentDevice && (
+            <span className={`platform-badge ${currentDevice.platform}`}>
+              {currentDevice.platform === 'harmony' ? 'HarmonyOS' : 'Android'}
+            </span>
+          )}
           <span
             className={`dot ${currentDevice?.state === 'device' ? 'dot-ok' : 'dot-bad'}`}
             title={currentDevice?.state ?? 'disconnected'}
@@ -406,10 +448,13 @@ export default function App() {
             className={`btn ${logVisible ? 'btn-active' : ''}`}
             onClick={() => setLogVisible((value) => !value)}
           >
-            Logcat
+            {logName}
           </button>
           <button className="btn" onClick={chooseAdb} title={adb?.adbPath ?? '未找到 adb'}>
             adb 设置
+          </button>
+          <button className="btn" onClick={chooseHdc} title={hdc?.hdcPath ?? '未找到 hdc'}>
+            hdc 设置
           </button>
         </div>
       </header>
@@ -419,7 +464,8 @@ export default function App() {
           <>
             <aside className="explorer" style={{ width: explorerWidth }}>
               <DeviceExplorer
-                serial={serial}
+                key={currentDevice?.id ?? 'none'}
+                device={currentDevice ?? null}
                 jumpPath={jumpPath}
                 onOpenFile={openRemoteFile}
                 onNotify={notify}
@@ -453,7 +499,8 @@ export default function App() {
                   entries={entries}
                   state={logState}
                   detail={logDetail}
-                  serial={serial}
+                  deviceId={deviceId}
+                  logName={logName}
                   onClear={clearLogcat}
                   onExport={exportLogs}
                   onRecord={recordLogs}
@@ -467,16 +514,21 @@ export default function App() {
       </div>
 
       <footer className="statusbar">
-        <span>{adb?.ok ? `adb ${adb.version ?? ''}` : 'adb 未就绪'}</span>
+        <span>
+          {adb?.ok ? `adb ${adb.version ?? ''}` : 'adb 未就绪'} ·{' '}
+          {hdc?.ok ? `hdc ${hdc.version ?? ''}` : 'hdc 未就绪'}
+        </span>
         <span className="sep">|</span>
         <span>
           {currentDevice
-            ? `${redact(currentDevice.model ?? '')} ${redact(currentDevice.serial)}`
+            ? `${currentDevice.platform === 'harmony' ? '鸿蒙' : 'Android'} · ${redact(
+                currentDevice.model ?? ''
+              )} ${redact(currentDevice.serial)}`
             : '无设备'}
         </span>
         <span className="sep">|</span>
         <span>
-          Logcat {logState}
+          {logName} {logState}
           {entries.length ? ` · ${entries.length.toLocaleString()} 行` : ''}
         </span>
         <span className="statusbar-spacer" />

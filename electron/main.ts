@@ -2,15 +2,10 @@ import { app, BrowserWindow, ipcMain, dialog, shell, clipboard } from 'electron'
 import path from 'node:path';
 import { readFile, writeFile } from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
-import {
-  adbVersion,
-  listDevices,
-  resolveAdb,
-  setAdbPath,
-  adbExec,
-  type DeviceInfo
-} from './adb';
-import { LogcatSession } from './logcat';
+import { adbVersion, resolveAdb, setAdbPath } from './adb';
+import { hdcVersion, listHdcApps, resolveHdc, setHdcPath } from './hdc';
+import { listAllDevices, parseDeviceId, type DeviceInfo } from './deviceBackend';
+import { LogcatSession, clearDeviceLogs } from './logcat';
 import { installApplicationMenu } from './helpMenu';
 import {
   listDir,
@@ -27,24 +22,31 @@ let mainWindow: BrowserWindow | null = null;
 let logcat: LogcatSession | null = null;
 let deviceTimer: NodeJS.Timeout | null = null;
 let lastDeviceKey = '';
+let pollingDevices = false;
 
 if (process.platform === 'win32') {
   app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion');
 }
 
 function broadcastDevices(devices: DeviceInfo[]) {
-  const key = devices.map((d) => `${d.serial}:${d.state}`).join('|');
+  const key = devices
+    .map((d) => `${d.id}:${d.state}:${d.model ?? ''}`)
+    .join('|');
   if (key === lastDeviceKey) return;
   lastDeviceKey = key;
   mainWindow?.webContents.send('devices:changed', devices);
 }
 
 async function pollDevices() {
+  if (pollingDevices) return;
+  pollingDevices = true;
   try {
-    const devices = await listDevices(userDataDir);
+    const devices = await listAllDevices(userDataDir);
     broadcastDevices(devices);
   } catch {
     broadcastDevices([]);
+  } finally {
+    pollingDevices = false;
   }
 }
 
@@ -127,15 +129,50 @@ function registerIpc() {
     return { adbPath: result.filePaths[0], version, ok: Boolean(version) };
   });
 
+  ipcMain.handle('hdc:status', async () => {
+    const binPath = resolveHdc(userDataDir);
+    const version = await hdcVersion(userDataDir);
+    return { hdcPath: binPath, version, ok: Boolean(binPath) };
+  });
+
+  ipcMain.handle('hdc:setPath', async (_event, hdcPath: string) => {
+    setHdcPath(userDataDir, hdcPath);
+    const version = await hdcVersion(userDataDir);
+    lastDeviceKey = '';
+    await pollDevices();
+    return { hdcPath, version, ok: Boolean(version) };
+  });
+
+  ipcMain.handle('hdc:pick', async () => {
+    const result = await dialog.showOpenDialog({
+      title: '选择 hdc 可执行文件',
+      properties: ['openFile'],
+      filters: [{ name: 'hdc', extensions: process.platform === 'win32' ? ['exe'] : ['*'] }]
+    });
+    if (result.canceled || !result.filePaths[0]) return null;
+    setHdcPath(userDataDir, result.filePaths[0]);
+    const version = await hdcVersion(userDataDir);
+    lastDeviceKey = '';
+    await pollDevices();
+    return { hdcPath: result.filePaths[0], version, ok: Boolean(version) };
+  });
+
   ipcMain.handle('devices:list', async () => {
     try {
-      return await listDevices(userDataDir);
+      return await listAllDevices(userDataDir);
     } catch {
       return [];
     }
   });
 
-  ipcMain.handle('logcat:start', async (event, options: { serial: string; buffers: string[] }) => {
+  ipcMain.handle('apps:list', async (_event, deviceId: string) => {
+    const { platform, serial } = parseDeviceId(deviceId);
+    if (platform !== 'harmony') return [];
+    return listHdcApps(userDataDir, serial);
+  });
+
+  ipcMain.handle('logcat:start', async (_event, options: { deviceId: string; buffers: string[] }) => {
+    const { platform, serial } = parseDeviceId(options.deviceId);
     if (!logcat) {
       logcat = new LogcatSession(
         userDataDir,
@@ -150,7 +187,7 @@ function registerIpc() {
       );
     }
     logcat.stop();
-    logcat.start(options);
+    logcat.start({ platform, serial, buffers: options.buffers });
     return { ok: true };
   });
 
@@ -159,56 +196,69 @@ function registerIpc() {
     return { ok: true };
   });
 
-  ipcMain.handle('logcat:clear', async (_event, serial: string) => {
-    const result = await adbExec(userDataDir, ['logcat', '-c'], serial, 10000);
-    return { ok: result.code === 0, detail: result.stderr.trim() };
-  });
-
-  ipcMain.handle('fs:list', async (_event, serial: string, dir: string) =>
-    listDir(userDataDir, serial, dir)
+  ipcMain.handle('logcat:clear', async (_event, deviceId: string) =>
+    clearDeviceLogs(userDataDir, deviceId)
   );
 
-  ipcMain.handle('fs:readText', async (_event, serial: string, target: string) =>
-    readRemoteText(userDataDir, serial, target)
+  ipcMain.handle('fs:list', async (_event, deviceId: string, dir: string, bundle?: string) =>
+    listDir(userDataDir, deviceId, dir, bundle)
+  );
+
+  ipcMain.handle(
+    'fs:readText',
+    async (_event, deviceId: string, target: string, bundle?: string) =>
+      readRemoteText(userDataDir, deviceId, target, bundle)
   );
 
   ipcMain.handle(
     'fs:writeText',
-    async (_event, serial: string, target: string, content: string) => {
-      await writeRemoteText(userDataDir, serial, target, content);
+    async (_event, deviceId: string, target: string, content: string, bundle?: string) => {
+      await writeRemoteText(userDataDir, deviceId, target, content, bundle);
       return { ok: true };
     }
   );
 
-  ipcMain.handle('fs:delete', async (_event, serial: string, paths: string[]) => {
-    await removeRemote(userDataDir, serial, paths);
+  ipcMain.handle(
+    'fs:delete',
+    async (_event, deviceId: string, paths: string[], bundle?: string) => {
+      await removeRemote(userDataDir, deviceId, paths, bundle);
+      return { ok: true };
+    }
+  );
+
+  ipcMain.handle('fs:mkdir', async (_event, deviceId: string, dir: string, bundle?: string) => {
+    await makeDir(userDataDir, deviceId, dir, bundle);
     return { ok: true };
   });
 
-  ipcMain.handle('fs:mkdir', async (_event, serial: string, dir: string) => {
-    await makeDir(userDataDir, serial, dir);
-    return { ok: true };
-  });
-
-  ipcMain.handle('fs:pull', async (_event, serial: string, remote: string) => {
+  ipcMain.handle('fs:pull', async (_event, deviceId: string, remote: string, bundle?: string) => {
     const result = await dialog.showOpenDialog({
       title: '选择保存目录',
       properties: ['openDirectory', 'createDirectory']
     });
     if (result.canceled || !result.filePaths[0]) return { ok: false, canceled: true };
-    const output = await pullRemote(userDataDir, serial, remote, result.filePaths[0]);
+    const output = await pullRemote(userDataDir, deviceId, remote, result.filePaths[0], bundle);
     return { ok: true, output, localDir: result.filePaths[0] };
   });
 
-  ipcMain.handle('fs:push', async (_event, serial: string, remoteDir: string) => {
-    const result = await dialog.showOpenDialog({
-      title: '选择要上传的文件',
-      properties: ['openFile', 'multiSelections']
-    });
-    if (result.canceled || !result.filePaths.length) return { ok: false, canceled: true };
-    const output = await pushLocal(userDataDir, serial, result.filePaths, remoteDir);
-    return { ok: true, output };
-  });
+  ipcMain.handle(
+    'fs:push',
+    async (_event, deviceId: string, remoteDir: string, bundle?: string) => {
+      const result = await dialog.showOpenDialog({
+        title: '选择要上传的文件',
+        properties: ['openFile', 'multiSelections']
+      });
+      if (result.canceled || !result.filePaths.length) return { ok: false, canceled: true };
+      const output = await pushLocal(
+        userDataDir,
+        deviceId,
+        result.filePaths,
+        remoteDir,
+        bundle
+      );
+      return { ok: true, output };
+    }
+  );
 
   ipcMain.handle('local:open', async () => {
     const result = await dialog.showOpenDialog({

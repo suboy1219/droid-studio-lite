@@ -32,10 +32,12 @@ function languageFor(fileName: string): Extension {
     case 'jsx':
       return javascript({ jsx: true });
     case 'ts':
+    case 'ets':
       return javascript({ typescript: true });
     case 'tsx':
       return javascript({ typescript: true, jsx: true });
     case 'json':
+    case 'json5':
       return json();
     case 'xml':
       return xml();
@@ -185,7 +187,11 @@ export default function EditorPane({
         <div className="editor-foot">
           <span>
             {activeTab.kind === 'remote'
-              ? `设备 · ${redact(activeTab.serial ?? '')}`
+              ? activeTab.bundle
+                ? `应用沙箱 · ${redact(activeTab.bundle)}`
+                : `${
+                    activeTab.deviceId?.startsWith('hdc:') ? '鸿蒙设备' : '设备'
+                  } · ${redact((activeTab.deviceId ?? '').replace(/^(adb|hdc):/, ''))}`
               : activeTab.kind === 'snapshot'
                 ? '日志记录'
                 : '本地'}

@@ -2,16 +2,12 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
+import { makeDeviceId } from './parsers';
+import type { DeviceInfo } from './deviceTypes';
 
 const execFileAsync = promisify(execFile);
 
-export interface DeviceInfo {
-  serial: string;
-  state: string;
-  model?: string;
-  product?: string;
-  transportId?: string;
-}
+export type { DeviceInfo };
 
 const ADB_EXE = process.platform === 'win32' ? 'adb.exe' : 'adb';
 
@@ -149,7 +145,12 @@ export async function listDevices(userDataDir: string): Promise<DeviceInfo[]> {
     if (line.startsWith('*')) continue;
     const [serial, state, ...rest] = line.split(/\s+/);
     if (!serial || !state) continue;
-    const info: DeviceInfo = { serial, state };
+    const info: DeviceInfo = {
+      id: makeDeviceId('android', serial),
+      serial,
+      platform: 'android',
+      state
+    };
     for (const token of rest) {
       const idx = token.indexOf(':');
       if (idx <= 0) continue;
