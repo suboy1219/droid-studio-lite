@@ -277,7 +277,7 @@ export async function installPackage(
       signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT),
       headers: {
         Accept: 'application/octet-stream, application/vnd.android.package-archive, */*',
-        'User-Agent': 'DroidStudioLite/0.1.5',
+        'User-Agent': 'DroidStudioLite/0.1.6',
         ...(authorization ? { Authorization: authorization } : {})
       }
     });

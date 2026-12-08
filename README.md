@@ -60,6 +60,11 @@
 
 ![编辑器](docs/screenshots/editor-xml.png)
 
+### 系统托盘
+
+- 最小化窗口时自动隐藏到系统托盘，后台任务照常运行
+- 单击 / 双击托盘图标，或选择「显示主窗口」即可恢复；右键菜单可直接退出
+
 ## 快速开始
 
 ### 直接运行
@@ -67,7 +72,7 @@
 1. Android：确保本机已安装 `adb`（Android SDK Platform-Tools）
 2. HarmonyOS：确保本机已安装 `hdc`（DevEco Studio 或 HarmonyOS SDK 自带）
 3. 手机开启「USB 调试」并授权本机
-4. 双击 `DroidStudioLite-0.1.5.exe`
+4. 双击 `DroidStudioLite-0.1.6.exe`
 
 HarmonyOS 首次通过 HDC 连接时，需要在设备弹窗中点击「信任 / 始终信任」。
 

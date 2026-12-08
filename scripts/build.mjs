@@ -14,6 +14,7 @@ const shared = {
   format: 'cjs',
   minify: true,
   external: ['electron'],
+  loader: { '.png': 'dataurl' },
   logLevel: 'info'
 };
 

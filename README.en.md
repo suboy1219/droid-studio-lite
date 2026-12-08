@@ -59,6 +59,11 @@ No Gradle / Hvigor startup, no project indexing. Open it, read logs, browse devi
 
 ![Editor](docs/screenshots/editor-xml.png)
 
+### System tray
+
+- Minimizing the window hides it to the system tray while background tasks keep running
+- Click or double-click the tray icon, or choose **Show window**, to restore it; the context menu can quit the app
+
 ## Getting started
 
 ### Run the binary
@@ -66,7 +71,7 @@ No Gradle / Hvigor startup, no project indexing. Open it, read logs, browse devi
 1. Android: install `adb` (Android SDK Platform-Tools)
 2. HarmonyOS: install `hdc` (bundled with DevEco Studio or the HarmonyOS SDK)
 3. Enable USB debugging on the phone and authorize this machine
-4. Double-click `DroidStudioLite-0.1.5.exe`
+4. Double-click `DroidStudioLite-0.1.6.exe`
 
 The first HDC connection on HarmonyOS requires tapping “Trust / Always trust” on the device.
 

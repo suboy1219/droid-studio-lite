@@ -1,6 +1,6 @@
 {
   "name": "droid-studio-lite",
-  "version": "0.1.5",
+  "version": "0.1.6",
   "description": "Lightweight Android & HarmonyOS companion: Logcat/HiLog, Device Explorer and text editor",
   "private": true,
   "main": "dist-electron/main.js",

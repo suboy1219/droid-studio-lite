@@ -1,7 +1,19 @@
-import { app, BrowserWindow, ipcMain, dialog, shell, clipboard } from 'electron';
+import {
+  app,
+  BrowserWindow,
+  clipboard,
+  dialog,
+  ipcMain,
+  Menu,
+  nativeImage,
+  shell,
+  Tray
+} from 'electron';
 import path from 'node:path';
 import { readFile, writeFile } from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
+import trayIcon16 from './assets/tray-16.png';
+import trayIcon32 from './assets/tray-32.png';
 import { adbExec, adbVersion, resolveAdb, setAdbPath } from './adb';
 import { hdcExec, hdcVersion, listHdcApps, resolveHdc, setHdcPath } from './hdc';
 import {
@@ -30,6 +42,7 @@ import {
 
 const userDataDir = app.getPath('userData');
 let mainWindow: BrowserWindow | null = null;
+let tray: Tray | null = null;
 let logcat: LogcatSession | null = null;
 let deviceTimer: NodeJS.Timeout | null = null;
 let lastDeviceKey = '';
@@ -49,6 +62,45 @@ function broadcastDevices(devices: DeviceInfo[]) {
   if (key === lastDeviceKey) return;
   lastDeviceKey = key;
   mainWindow?.webContents.send('devices:changed', devices);
+}
+
+function showMainWindow() {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.show();
+  mainWindow.focus();
+}
+
+function ensureTray(): Tray {
+  if (tray && !tray.isDestroyed()) return tray;
+
+  const icon = nativeImage.createEmpty();
+  icon.addRepresentation({ scaleFactor: 1, dataURL: trayIcon16 });
+  icon.addRepresentation({ scaleFactor: 2, dataURL: trayIcon32 });
+
+  tray = new Tray(icon);
+  tray.setToolTip('Droid Studio Lite');
+  tray.setContextMenu(
+    Menu.buildFromTemplate([
+      { label: '显示主窗口', click: () => showMainWindow() },
+      { type: 'separator' },
+      { label: '退出 Droid Studio Lite', click: () => app.quit() }
+    ])
+  );
+  tray.on('click', () => showMainWindow());
+  tray.on('double-click', () => showMainWindow());
+  return tray;
+}
+
+function hideToTray() {
+  if (!mainWindow) return;
+  try {
+    ensureTray();
+    mainWindow.hide();
+  } catch (error) {
+    console.error('无法创建系统托盘图标', error);
+    mainWindow.show();
+  }
 }
 
 async function listVisibleDevices(): Promise<DeviceInfo[]> {
@@ -108,6 +160,8 @@ function createWindow() {
   mainWindow.on('closed', () => {
     mainWindow = null;
   });
+
+  mainWindow.on('minimize', () => hideToTray());
 
   if (!deviceTimer) {
     deviceTimer = setInterval(() => void pollDevices(), 2500);
@@ -568,6 +622,7 @@ app.whenReady().then(() => {
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
+    else showMainWindow();
   });
 });
 
@@ -578,4 +633,9 @@ app.on('window-all-closed', () => {
     deviceTimer = null;
   }
   if (process.platform !== 'darwin') app.quit();
+});
+
+app.on('before-quit', () => {
+  tray?.destroy();
+  tray = null;
 });
