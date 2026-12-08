@@ -1,10 +1,15 @@
 import type {
   AdbStatus,
+  DeviceActionResult,
   DeviceInfo,
   EditorTab,
   HdcStatus,
+  InstallPackageRequest,
+  InstallProgress,
+  InstallResult,
   LogEntry,
-  RemoteEntry
+  RemoteEntry,
+  WirelessConnectRequest
 } from './types';
 
 declare global {
@@ -17,7 +22,13 @@ declare global {
       setHdcPath(hdcPath: string): Promise<HdcStatus>;
       pickHdcFile(): Promise<HdcStatus | null>;
       listDevices(): Promise<DeviceInfo[]>;
+      listDisconnectedDevices(): Promise<DeviceInfo[]>;
+      connectDevice(request: WirelessConnectRequest): Promise<DeviceActionResult>;
+      disconnectDevice(deviceId: string): Promise<DeviceActionResult>;
+      resumeDevice(deviceId: string): Promise<DeviceActionResult>;
       listApps(deviceId: string): Promise<string[]>;
+      installPackage(request: InstallPackageRequest): Promise<InstallResult>;
+      onInstallProgress(callback: (progress: InstallProgress) => void): () => void;
       onDevices(callback: (devices: DeviceInfo[]) => void): () => void;
       startLogcat(options: { deviceId: string; buffers: string[] }): Promise<{ ok: boolean }>;
       stopLogcat(): Promise<{ ok: boolean }>;
@@ -29,8 +40,17 @@ declare global {
       fsWriteText(deviceId: string, target: string, content: string, bundle?: string): Promise<{ ok: boolean }>;
       fsDelete(deviceId: string, paths: string[], bundle?: string): Promise<{ ok: boolean }>;
       fsMkdir(deviceId: string, dir: string, bundle?: string): Promise<{ ok: boolean }>;
-      fsPull(deviceId: string, remote: string, bundle?: string): Promise<{ ok: boolean; canceled?: boolean; output?: string }>;
-      fsPush(deviceId: string, remoteDir: string, bundle?: string): Promise<{ ok: boolean; canceled?: boolean; output?: string }>;
+      fsPull(
+        deviceId: string,
+        remote: string,
+        bundle?: string,
+        isDir?: boolean
+      ): Promise<{ ok: boolean; canceled?: boolean; localPath?: string; output?: string }>;
+      fsPush(
+        deviceId: string,
+        remoteDir: string,
+        bundle?: string
+      ): Promise<{ ok: boolean; canceled?: boolean; files?: string[]; output?: string }>;
       openLocalText(): Promise<{ ok: boolean; canceled?: boolean; files?: EditorTab[] }>;
       readLocalText(filePath: string): Promise<string>;
       saveLocalText(filePath: string, content: string): Promise<{ ok: boolean }>;

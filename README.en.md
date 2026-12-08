@@ -4,13 +4,19 @@
 
 English | [简体中文](README.md)
 
-A lightweight Android / HarmonyOS companion that keeps only the three things you actually use during everyday debugging: **Logcat / HiLog**, **Device Explorer**, and a **text editor**.
+A lightweight Android / HarmonyOS companion that keeps only the essentials of everyday debugging: **Logcat / HiLog**, **Device Explorer**, a **text editor**, and **APK / HAP installation**.
 
 No Gradle / Hvigor startup, no project indexing. Open it, read logs, browse device files, fix a few lines.
 
 ![Overview](docs/screenshots/overview.png)
 
 ## Features
+
+### Device connections
+
+- Toolbar **Connect / Disconnect** controls: wireless debugging via Android `adb connect` (including Android 11+ first-time pairing) and HarmonyOS `hdc tconn`
+- Disconnected devices stay in the Connect dialog for one-click recovery
+- Software cannot physically disconnect USB; **Disconnect** only stops this app from accessing the device and closes its logs
 
 ### Logcat / HiLog
 
@@ -32,9 +38,17 @@ No Gradle / Hvigor startup, no project indexing. Open it, read logs, browse devi
 - Browse device directories with path input, breadcrumbs and parent navigation (Android starts at `/sdcard`, HarmonyOS at `/data/local/tmp`)
 - The device selector labels Android / HarmonyOS; switching devices refreshes both the log and file panels
 - HarmonyOS app sandbox: pick a debug-signed app and browse its `cache` / `files` / `preferences` directories
-- Create folder, upload, download to local disk, delete (with confirmation)
+- Create folders, upload files to the current directory, download the selected file or folder to a chosen local location, and delete (with confirmation)
 - Double-click a text file to open it in the editor
 - Permission-denied directories produce a clear message instead of failing silently
+
+### Install APK / HAP
+
+- Download and replace-install onto the current device: `adb install -r` on Android, `hdc install -r` on HarmonyOS
+- Package type is inferred from the selected device, so there is no APK/HAP switch
+- Shows download percentage, install phase, and common installation failures
+- Supports HTTP Basic username/password; credentials are used for that download only and are never persisted
+- Handles credentials embedded in the URL and filenames from `Content-Disposition`; HTML login pages are reported as authentication failures
 
 ### Text editor
 
@@ -52,7 +66,7 @@ No Gradle / Hvigor startup, no project indexing. Open it, read logs, browse devi
 1. Android: install `adb` (Android SDK Platform-Tools)
 2. HarmonyOS: install `hdc` (bundled with DevEco Studio or the HarmonyOS SDK)
 3. Enable USB debugging on the phone and authorize this machine
-4. Double-click `DroidStudioLite-0.1.4.exe`
+4. Double-click `DroidStudioLite-0.1.5.exe`
 
 The first HDC connection on HarmonyOS requires tapping “Trust / Always trust” on the device.
 
@@ -117,11 +131,13 @@ $env:ELECTRON_BUILDER_BINARIES_MIRROR='https://npmmirror.com/mirrors/electron-bu
 
 - On non-rooted devices, other apps' private directories under `/data/data` cannot be browsed — that is an Android permission model limit.
 - Device file writes only work where the shell user has permission (e.g. `/sdcard`, `/data/local/tmp`).
+- **Disconnect** for USB devices is an app-level session disconnect; it does not physically disable the USB connection.
 - HarmonyOS NEXT does not run Android apps or provide `adb` / `logcat`; `hdc` is required.
 - HarmonyOS app sandboxes are accessed through `hdc shell -b <bundle>` / `file send|recv -b`, and only work for **debug-signed** apps; release apps are rejected by the system.
 - `chmod` inside the sandbox is restricted; edited files use HDC's default permission bits.
 - The editor rejects files larger than 8 MB and binary files.
 - Logcat / HiLog keeps at most 30,000 rows in the UI; use Export for anything older.
+- URL installation requires a directly accessible artifact and currently supports HTTP Basic only. For Jenkins, use an API token as the password; SSO/form login needs a signed direct URL.
 - The portable exe is unsigned, so SmartScreen may warn on first launch.
 
 ## Tech stack

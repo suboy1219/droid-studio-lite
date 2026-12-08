@@ -8,6 +8,8 @@ interface Props {
   onNotify: (message: string) => void;
 }
 
+type TransferKind = 'upload' | 'download';
+
 const SANDBOX_ROOT = './data/storage/el2/base';
 const SANDBOX_SHORTCUTS = ['cache', 'files', 'preferences', 'temp', 'haps'];
 
@@ -82,6 +84,41 @@ export default function DeviceExplorer({ device, jumpPath, onOpenFile, onNotify 
   const [appList, setAppList] = useState<string[]>([]);
   const [appFilter, setAppFilter] = useState('');
   const [loadingApps, setLoadingApps] = useState(false);
+  const [appDropdown, setAppDropdown] = useState(false);
+  const [appShowAll, setAppShowAll] = useState(true);
+  const [appActive, setAppActive] = useState(0);
+  const appComboRef = useRef<HTMLDivElement>(null);
+  const appOptionRefs = useRef<Array<HTMLButtonElement | null>>([]);
+
+  const filteredApps = useMemo(() => {
+    if (appShowAll) return appList;
+    const query = appFilter.trim().toLowerCase();
+    if (!query) return appList;
+    return appList.filter((name) => name.toLowerCase().includes(query));
+  }, [appList, appFilter, appShowAll]);
+
+  const openAppDropdown = useCallback(() => {
+    setAppShowAll(true);
+    const index = appList.indexOf(appFilter.trim());
+    setAppActive(index >= 0 ? index : 0);
+    setAppDropdown(true);
+  }, [appList, appFilter]);
+
+  useEffect(() => {
+    if (!appDropdown) return;
+    const onPointerDown = (event: MouseEvent) => {
+      if (!appComboRef.current?.contains(event.target as Node)) {
+        setAppDropdown(false);
+      }
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    return () => document.removeEventListener('mousedown', onPointerDown);
+  }, [appDropdown]);
+
+  useEffect(() => {
+    if (!appDropdown) return;
+    appOptionRefs.current[appActive]?.scrollIntoView({ block: 'nearest' });
+  }, [appActive, appDropdown]);
 
   const bundle = sandboxBundle ?? undefined;
   const home = sandboxBundle ? SANDBOX_ROOT : normalHome;
@@ -104,6 +141,7 @@ export default function DeviceExplorer({ device, jumpPath, onOpenFile, onNotify 
   const [pathInput, setPathInput] = useState(home);
   const [creating, setCreating] = useState(false);
   const [newName, setNewName] = useState('');
+  const [transfer, setTransfer] = useState<TransferKind | null>(null);
   const requestRef = useRef(0);
 
   const load = useCallback(
@@ -258,24 +296,50 @@ export default function DeviceExplorer({ device, jumpPath, onOpenFile, onNotify 
   };
 
   const doDownload = async () => {
-    if (!selected) return;
+    const entry = selectedEntry;
+    if (!entry || transfer) return;
+    setTransfer('download');
     try {
-      const result = await window.api.fsPull(deviceId, selected, bundle);
-      if (result.ok) onNotify(`已下载到 ${result.output ?? ''}`);
+      const result = await window.api.fsPull(deviceId, entry.path, bundle, entry.isDir);
+      if (result.canceled) return;
+      if (result.ok) {
+        onNotify(
+          result.localPath
+            ? `已下载 ${entry.name} 到 ${result.localPath}`
+            : `已下载 ${entry.name}`
+        );
+      } else {
+        onNotify(`下载未完成：${entry.name}`);
+      }
     } catch (err) {
       onNotify(`下载失败：${sandboxError(err, bundle)}`);
+    } finally {
+      setTransfer(null);
     }
   };
 
   const doUpload = async () => {
+    if (transfer || !cwd) return;
+    const targetDir = cwd;
+    setTransfer('upload');
     try {
-      const result = await window.api.fsPush(deviceId, cwd, bundle);
+      const result = await window.api.fsPush(deviceId, targetDir, bundle);
+      if (result.canceled) return;
       if (result.ok) {
-        onNotify('上传完成');
-        await load(cwd);
+        const count = result.files?.length ?? 0;
+        onNotify(
+          count
+            ? `已上传 ${count} 个文件到 ${targetDir}`
+            : `已上传到 ${targetDir}`
+        );
+        await load(targetDir);
+      } else {
+        onNotify('上传未完成');
       }
     } catch (err) {
       onNotify(`上传失败：${sandboxError(err, bundle)}`);
+    } finally {
+      setTransfer(null);
     }
   };
 
@@ -294,7 +358,10 @@ export default function DeviceExplorer({ device, jumpPath, onOpenFile, onNotify 
   const toggleSandboxPicker = useCallback(async () => {
     const next = !sandboxPicker;
     setSandboxPicker(next);
-    if (!next) return;
+    if (!next) {
+      setAppDropdown(false);
+      return;
+    }
     if (sandboxBundle) setAppFilter(sandboxBundle);
     if (appList.length || loadingApps) return;
     setLoadingApps(true);
@@ -312,6 +379,7 @@ export default function DeviceExplorer({ device, jumpPath, onOpenFile, onNotify 
   const openSandbox = () => {
     const next = appFilter.trim();
     if (!next) return;
+    setAppDropdown(false);
     setSandboxBundle(next);
     setSandboxPicker(false);
     setError('');
@@ -321,6 +389,7 @@ export default function DeviceExplorer({ device, jumpPath, onOpenFile, onNotify 
   const exitSandbox = () => {
     setSandboxBundle(null);
     setSandboxPicker(false);
+    setAppDropdown(false);
     setAppFilter('');
     setError('');
     setSelected(null);
@@ -363,17 +432,6 @@ export default function DeviceExplorer({ device, jumpPath, onOpenFile, onNotify 
             ＋
           </button>
           <button
-            className="icon-btn"
-            onClick={doDownload}
-            disabled={!selected}
-            title="下载到本地"
-          >
-            ⬇
-          </button>
-          <button className="icon-btn" onClick={doUpload} title="上传文件">
-            ⬆
-          </button>
-          <button
             className="icon-btn icon-danger"
             onClick={doDelete}
             disabled={!selectedEntry}
@@ -390,24 +448,125 @@ export default function DeviceExplorer({ device, jumpPath, onOpenFile, onNotify 
             <span>应用沙箱</span>
             <span className="muted">仅 debug 签名</span>
           </div>
-          <input
-            className="input input-sm"
-            list="sandbox-apps"
-            placeholder="输入或选择 bundleName"
-            value={appFilter}
-            onChange={(event) => setAppFilter(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === 'Enter') openSandbox();
-              if (event.key === 'Escape') setSandboxPicker(false);
-            }}
-            spellCheck={false}
-            autoFocus
-          />
-          <datalist id="sandbox-apps">
-            {appList.map((name) => (
-              <option key={name} value={name} />
-            ))}
-          </datalist>
+          <div className="sandbox-combo" ref={appComboRef}>
+            <input
+              className="input input-sm"
+              placeholder="输入或选择 bundleName"
+              value={appFilter}
+              onChange={(event) => {
+                setAppFilter(event.target.value);
+                setAppShowAll(false);
+                setAppActive(0);
+                setAppDropdown(true);
+              }}
+              onClick={() => {
+                if (!appDropdown) openAppDropdown();
+              }}
+              onKeyDown={(event) => {
+                if (event.key === 'ArrowDown') {
+                  event.preventDefault();
+                  if (!appDropdown) {
+                    openAppDropdown();
+                    return;
+                  }
+                  setAppActive((index) =>
+                    filteredApps.length ? (index + 1) % filteredApps.length : 0
+                  );
+                } else if (event.key === 'ArrowUp') {
+                  event.preventDefault();
+                  if (!appDropdown) {
+                    openAppDropdown();
+                    return;
+                  }
+                  setAppActive((index) =>
+                    filteredApps.length
+                      ? (index - 1 + filteredApps.length) % filteredApps.length
+                      : 0
+                  );
+                } else if (event.key === 'Enter') {
+                  if (appDropdown) {
+                    const candidate = filteredApps[appActive];
+                    if (candidate && candidate !== appFilter.trim()) {
+                      setAppFilter(candidate);
+                      setAppDropdown(false);
+                      return;
+                    }
+                  }
+                  openSandbox();
+                } else if (event.key === 'Escape') {
+                  if (appDropdown) setAppDropdown(false);
+                  else setSandboxPicker(false);
+                }
+              }}
+              onBlur={(event) => {
+                if (!appComboRef.current?.contains(event.relatedTarget as Node)) {
+                  setAppDropdown(false);
+                }
+              }}
+              role="combobox"
+              aria-expanded={appDropdown}
+              aria-controls="sandbox-app-list"
+              aria-autocomplete="list"
+              aria-activedescendant={
+                appDropdown && filteredApps[appActive]
+                  ? `sandbox-app-option-${appActive}`
+                  : undefined
+              }
+              spellCheck={false}
+              autoComplete="off"
+              autoFocus
+            />
+            <button
+              type="button"
+              className="sandbox-combo-toggle"
+              tabIndex={-1}
+              aria-label="展开应用列表"
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => {
+                if (appDropdown) setAppDropdown(false);
+                else openAppDropdown();
+              }}
+            >
+              ▾
+            </button>
+            {appDropdown && (
+              <div className="sandbox-app-list" id="sandbox-app-list" role="listbox">
+                {filteredApps.length ? (
+                  filteredApps.map((name, index) => (
+                    <button
+                      key={name}
+                      id={`sandbox-app-option-${index}`}
+                      ref={(element) => {
+                        appOptionRefs.current[index] = element;
+                      }}
+                      type="button"
+                      role="option"
+                      tabIndex={-1}
+                      aria-selected={index === appActive}
+                      className={`sandbox-app-option ${index === appActive ? 'active' : ''}`}
+                      title={name}
+                      onMouseDown={(event) => event.preventDefault()}
+                      onMouseEnter={() => setAppActive(index)}
+                      onClick={() => {
+                        setAppFilter(name);
+                        setAppDropdown(false);
+                      }}
+                    >
+                      {name}
+                    </button>
+                  ))
+                ) : (
+                  <div className="sandbox-app-empty">
+                    {loadingApps
+                      ? '读取应用列表…'
+                      : appList.length
+                        ? '无匹配应用，可直接输入 bundleName'
+                        : '未读取到应用列表，可直接输入 bundleName'}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
           <div className="sandbox-panel-foot">
             <span className="muted">
               {loadingApps ? '读取应用列表…' : `${appList.length} 个已安装应用`}
@@ -469,6 +628,27 @@ export default function DeviceExplorer({ device, jumpPath, onOpenFile, onNotify 
             {shortcut.label}
           </button>
         ))}
+      </div>
+
+      <div className="explorer-transfer">
+        <button
+          className="btn btn-sm transfer-btn"
+          onClick={() => void doUpload()}
+          disabled={Boolean(transfer)}
+          title={`上传本地文件到 ${cwd}`}
+        >
+          <span className="transfer-arrow">⬆</span>
+          <span>{transfer === 'upload' ? '正在上传…' : '上传到当前目录'}</span>
+        </button>
+        <button
+          className="btn btn-sm transfer-btn"
+          onClick={() => void doDownload()}
+          disabled={!selectedEntry || Boolean(transfer)}
+          title={selectedEntry ? `下载 ${selectedEntry.name} 到本地` : '先选择一个文件或文件夹'}
+        >
+          <span className="transfer-arrow">⬇</span>
+          <span>{transfer === 'download' ? '正在下载…' : '下载选中项'}</span>
+        </button>
       </div>
 
       {creating && (

@@ -2,11 +2,22 @@ import { app, BrowserWindow, ipcMain, dialog, shell, clipboard } from 'electron'
 import path from 'node:path';
 import { readFile, writeFile } from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
-import { adbVersion, resolveAdb, setAdbPath } from './adb';
-import { hdcVersion, listHdcApps, resolveHdc, setHdcPath } from './hdc';
-import { listAllDevices, parseDeviceId, type DeviceInfo } from './deviceBackend';
+import { adbExec, adbVersion, resolveAdb, setAdbPath } from './adb';
+import { hdcExec, hdcVersion, listHdcApps, resolveHdc, setHdcPath } from './hdc';
+import {
+  listAllDevices,
+  makeDeviceId,
+  parseDeviceId,
+  type DeviceInfo
+} from './deviceBackend';
+import {
+  connectWirelessDevice,
+  disconnectWirelessDevice,
+  type WirelessConnectRequest
+} from './deviceConnection';
 import { LogcatSession, clearDeviceLogs } from './logcat';
 import { installApplicationMenu } from './helpMenu';
+import { installPackage } from './packageInstall';
 import {
   listDir,
   pullRemote,
@@ -23,6 +34,9 @@ let logcat: LogcatSession | null = null;
 let deviceTimer: NodeJS.Timeout | null = null;
 let lastDeviceKey = '';
 let pollingDevices = false;
+let packageInstallInFlight = false;
+let deviceActionInFlight = false;
+const pausedDevices = new Map<string, DeviceInfo>();
 
 if (process.platform === 'win32') {
   app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion');
@@ -37,11 +51,27 @@ function broadcastDevices(devices: DeviceInfo[]) {
   mainWindow?.webContents.send('devices:changed', devices);
 }
 
+async function listVisibleDevices(): Promise<DeviceInfo[]> {
+  const all = await listAllDevices(userDataDir);
+  for (const device of all) {
+    if (pausedDevices.has(device.id)) {
+      pausedDevices.set(device.id, device);
+    }
+  }
+  return all.filter((device) => !pausedDevices.has(device.id));
+}
+
+async function publishVisibleDevices(): Promise<DeviceInfo[]> {
+  const devices = await listVisibleDevices();
+  broadcastDevices(devices);
+  return devices;
+}
+
 async function pollDevices() {
   if (pollingDevices) return;
   pollingDevices = true;
   try {
-    const devices = await listAllDevices(userDataDir);
+    const devices = await listVisibleDevices();
     broadcastDevices(devices);
   } catch {
     broadcastDevices([]);
@@ -159,9 +189,144 @@ function registerIpc() {
 
   ipcMain.handle('devices:list', async () => {
     try {
-      return await listAllDevices(userDataDir);
+      return await listVisibleDevices();
     } catch {
       return [];
+    }
+  });
+
+  ipcMain.handle('devices:disconnected', async () => [...pausedDevices.values()]);
+
+  ipcMain.handle(
+    'devices:connect',
+    async (_event, request: Partial<WirelessConnectRequest>) => {
+      if (deviceActionInFlight) throw new Error('正在处理设备操作，请稍候。');
+      if (
+        !request ||
+        (request.platform !== 'android' && request.platform !== 'harmony') ||
+        typeof request.address !== 'string' ||
+        !request.address.trim()
+      ) {
+        throw new Error('连接参数不完整');
+      }
+
+      deviceActionInFlight = true;
+      try {
+        const result = await connectWirelessDevice(userDataDir, {
+          platform: request.platform,
+          address: request.address,
+          pairAddress:
+            typeof request.pairAddress === 'string' ? request.pairAddress : undefined,
+          pairCode: typeof request.pairCode === 'string' ? request.pairCode : undefined
+        });
+        if (!result.ok) {
+          return {
+            ok: false,
+            detail: result.detail || '连接失败',
+            devices: await publishVisibleDevices().catch(() => [])
+          };
+        }
+
+        const deviceId = makeDeviceId(request.platform, result.serial);
+        pausedDevices.delete(deviceId);
+        await new Promise((resolve) => setTimeout(resolve, 600));
+        const devices = await publishVisibleDevices().catch(() => []);
+        return {
+          ok: true,
+          detail: result.detail || '连接成功',
+          devices,
+          deviceId
+        };
+      } finally {
+        deviceActionInFlight = false;
+      }
+    }
+  );
+
+  ipcMain.handle('devices:disconnect', async (_event, deviceId: string) => {
+    if (deviceActionInFlight) throw new Error('正在处理设备操作，请稍候。');
+    if (typeof deviceId !== 'string' || !deviceId) throw new Error('请选择设备');
+    const { platform, serial } = parseDeviceId(deviceId);
+
+    deviceActionInFlight = true;
+    try {
+      const known = (await listAllDevices(userDataDir).catch(() => [])).find(
+        (device) => device.id === deviceId
+      );
+      const info: DeviceInfo = known ?? {
+        id: deviceId,
+        serial,
+        platform,
+        state: 'device'
+      };
+      const wireless = serial.includes(':');
+
+      if (wireless) {
+        const result = await disconnectWirelessDevice(userDataDir, platform, serial);
+        if (!result.ok) {
+          return {
+            ok: false,
+            detail: result.detail || '断开失败',
+            devices: await publishVisibleDevices().catch(() => [])
+          };
+        }
+      }
+
+      logcat?.stop();
+      pausedDevices.set(deviceId, info);
+      const devices = await publishVisibleDevices().catch(() => []);
+      return {
+        ok: true,
+        detail: wireless
+          ? `已断开 ${serial}`
+          : '已停止访问该 USB 设备（USB 连接仍在，点击“连接”可恢复）',
+        devices
+      };
+    } finally {
+      deviceActionInFlight = false;
+    }
+  });
+
+  ipcMain.handle('devices:resume', async (_event, deviceId: string) => {
+    if (deviceActionInFlight) throw new Error('正在处理设备操作，请稍候。');
+    if (typeof deviceId !== 'string' || !deviceId) throw new Error('请选择设备');
+    const info = pausedDevices.get(deviceId);
+    if (!info) throw new Error('该设备不在已断开列表中');
+
+    deviceActionInFlight = true;
+    try {
+      if (info.serial.includes(':')) {
+        const result = await connectWirelessDevice(userDataDir, {
+          platform: info.platform,
+          address: info.serial
+        });
+        if (!result.ok) {
+          return {
+            ok: false,
+            detail: result.detail || '重新连接失败',
+            devices: await publishVisibleDevices().catch(() => [])
+          };
+        }
+      }
+
+      pausedDevices.delete(deviceId);
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      const devices = await publishVisibleDevices().catch(() => []);
+      if (!devices.some((device) => device.id === deviceId)) {
+        return {
+          ok: false,
+          detail: '设备未在线，请检查 USB 或无线连接',
+          devices
+        };
+      }
+      return {
+        ok: true,
+        detail: '已重新连接设备',
+        devices,
+        deviceId
+      };
+    } finally {
+      deviceActionInFlight = false;
     }
   });
 
@@ -170,6 +335,52 @@ function registerIpc() {
     if (platform !== 'harmony') return [];
     return listHdcApps(userDataDir, serial);
   });
+
+  ipcMain.handle(
+    'packages:install',
+    async (
+      event,
+      request: {
+        deviceId?: string;
+        url?: string;
+        username?: string;
+        password?: string;
+      }
+    ) => {
+      if (packageInstallInFlight) throw new Error('已有安装任务正在进行，请稍候。');
+      if (typeof request?.deviceId !== 'string' || !request.deviceId) {
+        throw new Error('请先选择设备');
+      }
+      if (typeof request.url !== 'string' || !request.url.trim()) {
+        throw new Error('请输入安装包下载地址');
+      }
+
+      const { platform, serial } = parseDeviceId(request.deviceId);
+      packageInstallInFlight = true;
+      try {
+        return await installPackage({
+          platform,
+          url: request.url,
+          username: typeof request.username === 'string' ? request.username : undefined,
+          password: typeof request.password === 'string' ? request.password : undefined,
+          tempDir: path.join(app.getPath('temp'), 'droid-studio-lite'),
+          onProgress: (progress) => {
+            try {
+              if (!event.sender.isDestroyed()) {
+                event.sender.send('packages:installProgress', progress);
+              }
+            } catch {}
+          },
+          runCommand: (args, timeoutMs) =>
+            platform === 'harmony'
+              ? hdcExec(userDataDir, args, serial, timeoutMs)
+              : adbExec(userDataDir, args, serial, timeoutMs)
+        });
+      } finally {
+        packageInstallInFlight = false;
+      }
+    }
+  );
 
   ipcMain.handle('logcat:start', async (_event, options: { deviceId: string; buffers: string[] }) => {
     const { platform, serial } = parseDeviceId(options.deviceId);
@@ -231,24 +442,55 @@ function registerIpc() {
     return { ok: true };
   });
 
-  ipcMain.handle('fs:pull', async (_event, deviceId: string, remote: string, bundle?: string) => {
-    const result = await dialog.showOpenDialog({
-      title: '选择保存目录',
-      properties: ['openDirectory', 'createDirectory']
-    });
-    if (result.canceled || !result.filePaths[0]) return { ok: false, canceled: true };
-    const output = await pullRemote(userDataDir, deviceId, remote, result.filePaths[0], bundle);
-    return { ok: true, output, localDir: result.filePaths[0] };
-  });
+  ipcMain.handle(
+    'fs:pull',
+    async (
+      _event,
+      deviceId: string,
+      remote: string,
+      bundle?: string,
+      isDir = false
+    ) => {
+      const baseName = path.basename(remote.replace(/\/+$/, '')) || 'download';
+      const suggestedName = baseName.replace(/[<>:"/\\|?*\u0000-\u001F]/g, '_') || 'download';
+
+      if (isDir) {
+        const result = await dialog.showOpenDialog({
+          title: '选择保存目录',
+          buttonLabel: '下载到此目录',
+          properties: ['openDirectory', 'createDirectory']
+        });
+        if (result.canceled || !result.filePaths[0]) return { ok: false, canceled: true };
+        const localDir = result.filePaths[0];
+        const output = await pullRemote(userDataDir, deviceId, remote, localDir, bundle);
+        return {
+          ok: true,
+          output,
+          localPath: path.join(localDir, suggestedName)
+        };
+      }
+
+      const result = await dialog.showSaveDialog({
+        title: '下载到本地',
+        buttonLabel: '下载',
+        defaultPath: path.join(app.getPath('downloads'), suggestedName)
+      });
+      if (result.canceled || !result.filePath) return { ok: false, canceled: true };
+      const output = await pullRemote(userDataDir, deviceId, remote, result.filePath, bundle);
+      return { ok: true, output, localPath: result.filePath };
+    }
+  );
 
   ipcMain.handle(
     'fs:push',
     async (_event, deviceId: string, remoteDir: string, bundle?: string) => {
       const result = await dialog.showOpenDialog({
-        title: '选择要上传的文件',
+        title: '选择要上传到当前目录的文件',
+        buttonLabel: '上传',
         properties: ['openFile', 'multiSelections']
       });
       if (result.canceled || !result.filePaths.length) return { ok: false, canceled: true };
+
       const output = await pushLocal(
         userDataDir,
         deviceId,
@@ -256,7 +498,11 @@ function registerIpc() {
         remoteDir,
         bundle
       );
-      return { ok: true, output };
+      return {
+        ok: true,
+        output,
+        files: result.filePaths.map((file) => path.basename(file))
+      };
     }
   );
 

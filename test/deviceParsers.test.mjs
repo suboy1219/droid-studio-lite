@@ -12,10 +12,14 @@ const { code } = await transform(source, {
 const {
   makeDeviceId,
   modeToOctal,
+  normalizePairingCode,
+  parseAdbPairResult,
   parseBundleNames,
+  parseDeviceAddress,
   parseDeviceId,
   parseHdcTargets,
-  parseHilogLine
+  parseHilogLine,
+  parseWirelessConnectResult
 } = await import(`data:text/javascript;base64,${Buffer.from(code).toString('base64')}`);
 
 test('parses installed bundle names from bm dump output', () => {
@@ -127,4 +131,69 @@ test('converts ls permission bits to chmod octal modes', () => {
   assert.equal(modeToOctal('drwxrwx--x'), '771');
   assert.equal(modeToOctal('lrwxrwxrwx'), '777');
   assert.equal(modeToOctal('invalid'), '644');
+});
+
+test('normalizes wireless device addresses', () => {
+  assert.deepEqual(parseDeviceAddress('192.168.1.8:5555'), {
+    host: '192.168.1.8',
+    port: 5555,
+    text: '192.168.1.8:5555'
+  });
+  assert.deepEqual(parseDeviceAddress(' phone.local '), {
+    host: 'phone.local',
+    port: undefined,
+    text: 'phone.local'
+  });
+  assert.deepEqual(parseDeviceAddress('[fe80::1]:8710'), {
+    host: 'fe80::1',
+    port: 8710,
+    text: '[fe80::1]:8710'
+  });
+  assert.deepEqual(parseDeviceAddress('fe80::1'), {
+    host: 'fe80::1',
+    port: undefined,
+    text: '[fe80::1]'
+  });
+  assert.throws(() => parseDeviceAddress(''), /请输入设备地址/);
+  assert.throws(() => parseDeviceAddress('-s 192.168.1.8:5555'), /格式不正确/);
+  assert.throws(() => parseDeviceAddress('192.168.1.8:0'), /端口范围/);
+  assert.throws(() => parseDeviceAddress('192.168.1.8:70000'), /端口/);
+  assert.throws(() => parseDeviceAddress('192.168.1.8:5555 extra'), /不能包含空格/);
+});
+
+test('validates pairing codes and parses adb pair results', () => {
+  assert.equal(normalizePairingCode(' 123456 '), '123456');
+  assert.throws(() => normalizePairingCode('12345'), /6 位数字/);
+  assert.throws(() => normalizePairingCode('12345a'), /6 位数字/);
+
+  assert.equal(
+    parseAdbPairResult('Successfully paired to 192.168.1.8:37123 [guid=adb-ABC]')
+      .ok,
+    true
+  );
+  assert.equal(parseAdbPairResult('Failed: Wrong password', 1).ok, false);
+  assert.equal(parseAdbPairResult('', 0).ok, false);
+});
+
+test('parses wireless connect results for Android and HarmonyOS', () => {
+  assert.equal(
+    parseWirelessConnectResult('android', 'connected to 192.168.1.8:5555').ok,
+    true
+  );
+  assert.equal(
+    parseWirelessConnectResult('android', 'already connected to 192.168.1.8:5555').ok,
+    true
+  );
+  assert.equal(
+    parseWirelessConnectResult(
+      'android',
+      'failed to connect to 192.168.1.8:5555: Connection refused'
+    ).ok,
+    false
+  );
+  assert.equal(parseWirelessConnectResult('harmony', 'Connect OK').ok, true);
+  assert.equal(
+    parseWirelessConnectResult('harmony', '[Fail]Connect failed', 1).ok,
+    false
+  );
 });

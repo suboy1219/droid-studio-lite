@@ -11,7 +11,28 @@ const api = {
   pickHdcFile: () => ipcRenderer.invoke('hdc:pick'),
 
   listDevices: () => ipcRenderer.invoke('devices:list'),
+  listDisconnectedDevices: () => ipcRenderer.invoke('devices:disconnected'),
+  connectDevice: (request: {
+    platform: 'android' | 'harmony';
+    address: string;
+    pairAddress?: string;
+    pairCode?: string;
+  }) => ipcRenderer.invoke('devices:connect', request),
+  disconnectDevice: (deviceId: string) =>
+    ipcRenderer.invoke('devices:disconnect', deviceId),
+  resumeDevice: (deviceId: string) => ipcRenderer.invoke('devices:resume', deviceId),
   listApps: (deviceId: string) => ipcRenderer.invoke('apps:list', deviceId),
+  installPackage: (request: {
+    deviceId: string;
+    url: string;
+    username?: string;
+    password?: string;
+  }) => ipcRenderer.invoke('packages:install', request),
+  onInstallProgress: (callback: (progress: unknown) => void): Unsubscribe => {
+    const handler = (_event: unknown, progress: unknown) => callback(progress);
+    ipcRenderer.on('packages:installProgress', handler);
+    return () => ipcRenderer.off('packages:installProgress', handler);
+  },
   onDevices: (callback: (devices: unknown[]) => void): Unsubscribe => {
     const handler = (_event: unknown, devices: unknown[]) => callback(devices);
     ipcRenderer.on('devices:changed', handler);
@@ -43,8 +64,8 @@ const api = {
     ipcRenderer.invoke('fs:delete', deviceId, paths, bundle),
   fsMkdir: (deviceId: string, dir: string, bundle?: string) =>
     ipcRenderer.invoke('fs:mkdir', deviceId, dir, bundle),
-  fsPull: (deviceId: string, remote: string, bundle?: string) =>
-    ipcRenderer.invoke('fs:pull', deviceId, remote, bundle),
+  fsPull: (deviceId: string, remote: string, bundle?: string, isDir = false) =>
+    ipcRenderer.invoke('fs:pull', deviceId, remote, bundle, isDir),
   fsPush: (deviceId: string, remoteDir: string, bundle?: string) =>
     ipcRenderer.invoke('fs:push', deviceId, remoteDir, bundle),
 

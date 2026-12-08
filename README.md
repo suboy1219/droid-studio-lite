@@ -4,13 +4,19 @@
 
 [English](README.en.md) | 简体中文
 
-一个轻量的 Android / HarmonyOS 开发辅助工具，只保留日常调试里最常用的三件事：**Logcat / HiLog**、**Device Explorer**、**文本编辑器**。
+一个轻量的 Android / HarmonyOS 开发辅助工具，只保留日常调试里最常用的几个能力：**Logcat / HiLog**、**Device Explorer**、**文本编辑器**和 **APK / HAP 安装**。
 
 不启动 Gradle / Hvigor，不加载项目索引，打开就能看日志、翻设备文件、改几行代码。
 
 ![总览](docs/screenshots/overview.png)
 
 ## 功能
+
+### 设备连接
+
+- 工具栏提供「连接 / 断开」：无线调试支持 Android `adb connect`（含 Android 11+ 首次配对）和 HarmonyOS `hdc tconn`
+- 断开的设备会保留在「连接」窗口中，可一键恢复
+- USB 设备无法由软件物理断开；「断开」只停止本应用访问并关闭日志，重新连接后恢复
 
 ### Logcat / HiLog
 
@@ -33,9 +39,17 @@
 - 设备下拉框会标注 Android / HarmonyOS；切换设备后，日志与文件面板同步更新
 - 鸿蒙「应用沙箱」：选择 debug 签名的应用，浏览 `cache` / `files` / `preferences` 等沙箱目录
 - 支持路径直达、面包屑、上级目录
-- 新建文件夹、上传、下载到本地、删除（二次确认）
+- 新建文件夹；上传文件到当前目录；下载选中的文件或文件夹并选择本地保存位置；删除（二次确认）
 - 双击文本文件直接在编辑器中打开
 - 无权限目录会给出明确提示，而不是静默失败
+
+### 安装 APK / HAP
+
+- 从 URL 下载并覆盖安装到当前设备：Android 使用 `adb install -r`，HarmonyOS 使用 `hdc install -r`
+- 安装包类型由当前设备自动判断，不需要手动选择 APK / HAP
+- 显示下载百分比、安装阶段和常见安装失败原因
+- 支持 HTTP Basic 用户名 / 密码；凭据仅用于本次下载，不会写入配置
+- 支持 URL 内嵌凭据和 `Content-Disposition` 文件名；如果 URL 返回 HTML 登录页会直接提示认证失败
 
 ### 文本编辑器
 
@@ -53,7 +67,7 @@
 1. Android：确保本机已安装 `adb`（Android SDK Platform-Tools）
 2. HarmonyOS：确保本机已安装 `hdc`（DevEco Studio 或 HarmonyOS SDK 自带）
 3. 手机开启「USB 调试」并授权本机
-4. 双击 `DroidStudioLite-0.1.4.exe`
+4. 双击 `DroidStudioLite-0.1.5.exe`
 
 HarmonyOS 首次通过 HDC 连接时，需要在设备弹窗中点击「信任 / 始终信任」。
 
@@ -118,12 +132,14 @@ $env:ELECTRON_BUILDER_BINARIES_MIRROR='https://npmmirror.com/mirrors/electron-bu
 
 - 非 root 设备无法浏览 `/data/data` 下其他应用的私有目录，这是 Android 权限模型限制。
 - 设备文件写入只对 shell 用户有权限的位置生效（如 `/sdcard`、`/data/local/tmp`）。
+- USB 设备的「断开」是应用内会话断开，不会物理禁用 USB 连接；重新连接后可继续调试。
 - HarmonyOS NEXT 不运行 Android 应用，也不提供 `adb` / `logcat`，必须使用 `hdc`。
 - HarmonyOS 应用沙箱通过 `hdc shell -b <bundle>` / `file send|recv -b` 访问，仅支持 **debug 签名** 的应用；release 应用会被系统拒绝。
 - 沙箱内 `chmod` 受系统限制，编辑保存后的文件使用 HDC 的默认权限位。
 - 编辑器上限 8 MB，二进制文件会被拒绝打开。
 - Logcat / HiLog 界面最多保留 3 万行，更早的日志需通过「导出」保存。
 - HiLog 以 1 秒间隔读取尾部 1500 行，极高频日志可能被设备的 hilog 流控丢弃。
+- URL 安装要求安装包可直接访问；目前只支持 HTTP Basic 认证。Jenkins 可把 API Token 作为密码，SSO / 表单登录需先获取签名直链。
 - 便携版 exe 未做代码签名，首次运行可能出现 SmartScreen 提示。
 
 ## 技术栈

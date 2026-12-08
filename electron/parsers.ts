@@ -166,3 +166,101 @@ export function modeToOctal(mode: string): string {
   }
   return result;
 }
+
+export interface DeviceAddress {
+  host: string;
+  port?: number;
+  text: string;
+}
+
+function parsePort(raw: string): number {
+  if (!/^\d{1,5}$/.test(raw)) {
+    throw new Error('端口必须是 1-65535 的数字');
+  }
+  const port = Number(raw);
+  if (port < 1 || port > 65535) {
+    throw new Error('端口范围应为 1-65535');
+  }
+  return port;
+}
+
+export function parseDeviceAddress(raw: string): DeviceAddress {
+  const input = typeof raw === 'string' ? raw.trim() : '';
+  if (!input) throw new Error('请输入设备地址');
+  if (input.startsWith('-')) throw new Error('设备地址格式不正确');
+  if (/\s/.test(input)) throw new Error('设备地址不能包含空格');
+
+  let host = '';
+  let port: number | undefined;
+  if (input.startsWith('[')) {
+    const closing = input.indexOf(']');
+    if (closing <= 1) throw new Error('IPv6 地址格式不正确');
+    host = input.slice(1, closing);
+    const rest = input.slice(closing + 1);
+    if (rest) {
+      if (!rest.startsWith(':')) throw new Error('设备地址格式不正确');
+      port = parsePort(rest.slice(1));
+    }
+  } else {
+    const first = input.indexOf(':');
+    if (first < 0) {
+      host = input;
+    } else if (first === input.lastIndexOf(':')) {
+      host = input.slice(0, first);
+      port = parsePort(input.slice(first + 1));
+    } else {
+      host = input;
+    }
+  }
+
+  if (!host) throw new Error('主机地址不能为空');
+  if (host.includes(':')) {
+    if (!/^[0-9A-Fa-f:.%A-Za-z_-]+$/.test(host) || !/^[0-9A-Fa-f]/.test(host)) {
+      throw new Error('IPv6 地址格式不正确');
+    }
+  } else if (!/^[0-9A-Za-z._-]+$/.test(host)) {
+    throw new Error('设备地址包含非法字符');
+  }
+
+  const text = host.includes(':')
+    ? `[${host}]${port ? `:${port}` : ''}`
+    : port
+      ? `${host}:${port}`
+      : host;
+  return { host, port, text };
+}
+
+export function normalizePairingCode(raw: string): string {
+  const code = typeof raw === 'string' ? raw.trim() : '';
+  if (!/^\d{6}$/.test(code)) throw new Error('配对码应为 6 位数字');
+  return code;
+}
+
+export function parseAdbPairResult(
+  output: string,
+  code = 0
+): { ok: boolean; detail: string } {
+  const detail = output.trim();
+  const failed = /fail|error|incorrect|wrong|denied|cannot|unable|timed out/i.test(detail);
+  return {
+    ok: code === 0 && !failed && /successfully paired|paired to/i.test(detail),
+    detail
+  };
+}
+
+export function parseWirelessConnectResult(
+  platform: DevicePlatform,
+  output: string,
+  code = 0
+): { ok: boolean; detail: string } {
+  const detail = output.trim();
+  const failed =
+    /\[fail\]|fail|error|refused|timed out|unable|cannot|no route|unknown host|not found/i.test(
+      detail
+    );
+  const connected = platform === 'android' ? /connected to/i.test(detail) : true;
+  return {
+    ok: code === 0 && !failed && connected,
+    detail
+  };
+}

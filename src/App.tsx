@@ -3,6 +3,8 @@ import type { MouseEvent as ReactMouseEvent } from 'react';
 import DeviceExplorer from './components/DeviceExplorer';
 import LogcatPanel from './components/LogcatPanel';
 import EditorPane from './components/EditorPane';
+import InstallPackageDialog from './components/InstallPackageDialog';
+import ConnectDeviceDialog from './components/ConnectDeviceDialog';
 import type {
   AdbStatus,
   DeviceInfo,
@@ -37,17 +39,27 @@ export default function App() {
   const [explorerVisible, setExplorerVisible] = useState(true);
   const [logVisible, setLogVisible] = useState(true);
   const [jumpPath, setJumpPath] = useState<string | null>(null);
+  const [installOpen, setInstallOpen] = useState(false);
+  const [connectOpen, setConnectOpen] = useState(false);
+  const [disconnectBusy, setDisconnectBusy] = useState(false);
 
   const toastTimer = useRef<number | null>(null);
   const activeTab = useMemo(
     () => tabs.find((tab) => tab.id === activeTabId) ?? null,
     [tabs, activeTabId]
   );
+  const currentDevice = devices.find((device) => device.id === deviceId) ?? null;
+  const logName = currentDevice?.platform === 'harmony' ? 'HiLog' : 'Logcat';
 
   const notify = useCallback((message: string) => {
     setToast(message);
     if (toastTimer.current) window.clearTimeout(toastTimer.current);
     toastTimer.current = window.setTimeout(() => setToast(null), 4500);
+  }, []);
+
+  const applyDevices = useCallback((list: DeviceInfo[], targetId?: string) => {
+    setDevices(list);
+    if (targetId) setDeviceId(targetId);
   }, []);
 
   useEffect(() => {
@@ -349,6 +361,29 @@ export default function App() {
     }
   }, [notify]);
 
+  const disconnectCurrent = useCallback(async () => {
+    if (!currentDevice || disconnectBusy) return;
+    if (!currentDevice.serial.includes(':')) {
+      const confirmed = window.confirm(
+        `断开「${redact(currentDevice.model || currentDevice.serial)}」？\n\n` +
+          'USB 连接无法由软件物理断开。断开后本应用会停止访问该设备并关闭日志；' +
+          '点击工具栏“连接”可恢复。'
+      );
+      if (!confirmed) return;
+    }
+
+    setDisconnectBusy(true);
+    try {
+      const result = await window.api.disconnectDevice(currentDevice.id);
+      applyDevices(result.devices);
+      notify(result.detail || (result.ok ? '已断开设备' : '断开失败'));
+    } catch (error) {
+      notify(`断开失败：${errText(error)}`);
+    } finally {
+      setDisconnectBusy(false);
+    }
+  }, [currentDevice, disconnectBusy, applyDevices, notify]);
+
   const startDrag = (
     kind: 'explorer' | 'log',
     event: ReactMouseEvent,
@@ -378,9 +413,6 @@ export default function App() {
     window.addEventListener('mousemove', onMove);
     window.addEventListener('mouseup', onUp);
   };
-
-  const currentDevice = devices.find((device) => device.id === deviceId);
-  const logName = currentDevice?.platform === 'harmony' ? 'HiLog' : 'Logcat';
 
   return (
     <div className="app">
@@ -421,6 +453,21 @@ export default function App() {
             className={`dot ${currentDevice?.state === 'device' ? 'dot-ok' : 'dot-bad'}`}
             title={currentDevice?.state ?? 'disconnected'}
           />
+          <button
+            className="btn btn-sm"
+            onClick={() => setConnectOpen(true)}
+            title="连接无线设备，或恢复已断开的设备"
+          >
+            连接
+          </button>
+          <button
+            className="btn btn-sm"
+            onClick={() => void disconnectCurrent()}
+            disabled={!currentDevice || disconnectBusy}
+            title="断开当前设备"
+          >
+            {disconnectBusy ? '断开中…' : '断开'}
+          </button>
         </div>
 
         <div className="toolbar-group">
@@ -438,6 +485,14 @@ export default function App() {
         <div className="toolbar-spacer" />
 
         <div className="toolbar-group">
+          <button
+            className="btn"
+            onClick={() => setInstallOpen(true)}
+            disabled={!currentDevice}
+            title="从 URL 安装 APK / HAP 到当前设备"
+          >
+            安装
+          </button>
           <button
             className={`btn ${explorerVisible ? 'btn-active' : ''}`}
             onClick={() => setExplorerVisible((value) => !value)}
@@ -536,6 +591,22 @@ export default function App() {
       </footer>
 
       {toast && <div className="toast">{toast}</div>}
+
+      {installOpen && (
+        <InstallPackageDialog
+          device={currentDevice ?? null}
+          onClose={() => setInstallOpen(false)}
+          onNotify={notify}
+        />
+      )}
+
+      {connectOpen && (
+        <ConnectDeviceDialog
+          onClose={() => setConnectOpen(false)}
+          onDevices={applyDevices}
+          onNotify={notify}
+        />
+      )}
     </div>
   );
 }

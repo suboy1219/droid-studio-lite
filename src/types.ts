@@ -10,6 +10,20 @@ export interface DeviceInfo {
   transportId?: string;
 }
 
+export interface WirelessConnectRequest {
+  platform: DevicePlatform;
+  address: string;
+  pairAddress?: string;
+  pairCode?: string;
+}
+
+export interface DeviceActionResult {
+  ok: boolean;
+  detail: string;
+  devices: DeviceInfo[];
+  deviceId?: string;
+}
+
 export interface LogEntry {
   id: number;
   date: string;
@@ -53,6 +67,29 @@ export interface HdcStatus {
   hdcPath: string | null;
   version: string | null;
   ok: boolean;
+}
+
+export type InstallPackageKind = 'apk' | 'hap';
+
+export interface InstallPackageRequest {
+  deviceId: string;
+  url: string;
+  username?: string;
+  password?: string;
+}
+
+export interface InstallProgress {
+  phase: 'downloading' | 'installing';
+  received?: number;
+  total?: number | null;
+}
+
+export interface InstallResult {
+  ok: true;
+  kind: InstallPackageKind;
+  fileName: string;
+  bytes: number;
+  output: string;
 }
 
 export type LogcatState = 'idle' | 'running' | 'stopped' | 'disconnected' | 'error';
