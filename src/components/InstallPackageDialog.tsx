@@ -7,6 +7,7 @@ import type {
   InstallResult
 } from '../types';
 import { redact } from '../lib/redact';
+import { cacheInstallUrl, loadCachedInstallUrl } from '../lib/installUrlCache';
 
 interface Props {
   device: DeviceInfo | null;
@@ -29,7 +30,7 @@ function formatBytes(bytes: number) {
 }
 
 export default function InstallPackageDialog({ device, onClose, onNotify }: Props) {
-  const [url, setUrl] = useState('');
+  const [url, setUrl] = useState(loadCachedInstallUrl);
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -90,6 +91,7 @@ export default function InstallPackageDialog({ device, onClose, onNotify }: Prop
       return;
     }
 
+    cacheInstallUrl(url);
     setBusy(true);
     setPhase('downloading');
     setProgress({ phase: 'downloading', received: 0, total: null });
@@ -199,7 +201,10 @@ export default function InstallPackageDialog({ device, onClose, onNotify }: Prop
               ref={urlRef}
               className="input install-input"
               value={url}
-              onChange={(event) => setUrl(event.target.value)}
+              onChange={(event) => {
+                setUrl(event.target.value);
+                setError('');
+              }}
               placeholder={
                 kind === 'hap'
                   ? 'https://example.com/builds/app.hap'
@@ -212,7 +217,7 @@ export default function InstallPackageDialog({ device, onClose, onNotify }: Prop
             <span className="install-hint">
               {`URL 需直接返回安装包；扩展名或 Content-Disposition 应包含 .${
                 kind ?? 'apk'
-              }。`}
+              }。会自动记住最近一次使用的 URL（仅一条），不保存认证信息。`}
             </span>
           </label>
 
@@ -227,7 +232,10 @@ export default function InstallPackageDialog({ device, onClose, onNotify }: Prop
                 <input
                   className="input"
                   value={username}
-                  onChange={(event) => setUsername(event.target.value)}
+                  onChange={(event) => {
+                    setUsername(event.target.value);
+                    setError('');
+                  }}
                   disabled={busy || Boolean(result)}
                   spellCheck={false}
                   autoComplete="off"
@@ -239,7 +247,10 @@ export default function InstallPackageDialog({ device, onClose, onNotify }: Prop
                   className="input"
                   type={showPassword ? 'text' : 'password'}
                   value={password}
-                  onChange={(event) => setPassword(event.target.value)}
+                  onChange={(event) => {
+                    setPassword(event.target.value);
+                    setError('');
+                  }}
                   disabled={busy || Boolean(result)}
                   autoComplete="off"
                 />

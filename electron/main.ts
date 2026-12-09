@@ -14,7 +14,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
 import trayIcon16 from './assets/tray-16.png';
 import trayIcon32 from './assets/tray-32.png';
-import { adbExec, adbVersion, resolveAdb, setAdbPath } from './adb';
+import { adbExec, adbVersion, listAdbApps, resolveAdb, setAdbPath } from './adb';
 import { hdcExec, hdcVersion, listHdcApps, resolveHdc, setHdcPath } from './hdc';
 import {
   listAllDevices,
@@ -386,8 +386,9 @@ function registerIpc() {
 
   ipcMain.handle('apps:list', async (_event, deviceId: string) => {
     const { platform, serial } = parseDeviceId(deviceId);
-    if (platform !== 'harmony') return [];
-    return listHdcApps(userDataDir, serial);
+    return platform === 'harmony'
+      ? listHdcApps(userDataDir, serial)
+      : listAdbApps(userDataDir, serial);
   });
 
   ipcMain.handle(

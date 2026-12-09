@@ -94,7 +94,12 @@ test('normalizes download URLs and builds Basic authorization', () => {
     `Basic ${Buffer.from('bob:p@ss').toString('base64')}`
   );
 
+  const gamehubUrl =
+    'https://gamehub.9917.com/CSG/CSG/trunk_android/2026-12-09/86/pack.apk';
+  assert.equal(resolveDownloadUrl(gamehubUrl).url, gamehubUrl);
+
   assert.throws(() => resolveDownloadUrl('ftp://example.com/app.apk'), /http\/https/);
+  assert.throws(() => resolveDownloadUrl('D:\\builds\\pack.apk'), /本地文件路径/);
   assert.throws(() => resolveDownloadUrl('not a url'), /格式不正确/);
   assert.throws(() => resolveDownloadUrl('https://example.com/app.apk', '', 'secret'), /用户名/);
 });

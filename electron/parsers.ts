@@ -120,6 +120,19 @@ export function parseBundleNames(output: string): string[] {
   return [...bundles].sort((a, b) => a.localeCompare(b));
 }
 
+export function parseAdbPackages(output: string): string[] {
+  const packages = new Set<string>();
+  for (const rawLine of output.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    const match = /^package:(\S+)$/.exec(line);
+    if (!match) continue;
+    const name = match[1];
+    if (!/^[A-Za-z0-9_]+(?:\.[A-Za-z0-9_]+)*$/.test(name)) continue;
+    packages.add(name);
+  }
+  return [...packages].sort((a, b) => a.localeCompare(b));
+}
+
 const HILOG_HEADER =
   /^(\d{2}-\d{2})\s+(\d{2}:\d{2}:\d{2}\.\d{3})\s+(\d+)\s+(\d+)\s+([VDIWEFA])\s+(.*)$/;
 

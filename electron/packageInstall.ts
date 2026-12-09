@@ -77,7 +77,12 @@ export function resolveDownloadUrl(
     throw new Error('下载地址格式不正确');
   }
   if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-    throw new Error('仅支持 http/https 下载地址');
+    if (parsed.protocol === 'file:' || /^[a-zA-Z]:[\\/]/.test(raw)) {
+      throw new Error('不支持本地文件路径，请填写 http/https 下载地址');
+    }
+    throw new Error(
+      `仅支持 http/https 下载地址（当前协议：${parsed.protocol.replace(/:$/, '')}）`
+    );
   }
 
   const hasExplicitCredentials = Boolean(username.trim() || password);
@@ -277,7 +282,7 @@ export async function installPackage(
       signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT),
       headers: {
         Accept: 'application/octet-stream, application/vnd.android.package-archive, */*',
-        'User-Agent': 'DroidStudioLite/0.1.6',
+        'User-Agent': 'DroidStudioLite/0.1.7',
         ...(authorization ? { Authorization: authorization } : {})
       }
     });

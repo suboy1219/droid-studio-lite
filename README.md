@@ -37,6 +37,7 @@
 - 同时支持 Android（adb）与 HarmonyOS（hdc）设备
 - 浏览设备目录：Android 默认 `/sdcard`，HarmonyOS 默认 `/data/local/tmp`
 - 设备下拉框会标注 Android / HarmonyOS；切换设备后，日志与文件面板同步更新
+- Android「应用目录」：选择已安装应用，跳转到 `/sdcard/Android/data/<包名>`
 - 鸿蒙「应用沙箱」：选择 debug 签名的应用，浏览 `cache` / `files` / `preferences` 等沙箱目录
 - 支持路径直达、面包屑、上级目录
 - 新建文件夹；上传文件到当前目录；下载选中的文件或文件夹并选择本地保存位置；删除（二次确认）
@@ -49,6 +50,7 @@
 - 安装包类型由当前设备自动判断，不需要手动选择 APK / HAP
 - 显示下载百分比、安装阶段和常见安装失败原因
 - 支持 HTTP Basic 用户名 / 密码；凭据仅用于本次下载，不会写入配置
+- 自动记住最近一次使用的安装包 URL（仅保留一条），下次打开安装窗口时直接填入
 - 支持 URL 内嵌凭据和 `Content-Disposition` 文件名；如果 URL 返回 HTML 登录页会直接提示认证失败
 
 ### 文本编辑器
@@ -72,7 +74,7 @@
 1. Android：确保本机已安装 `adb`（Android SDK Platform-Tools）
 2. HarmonyOS：确保本机已安装 `hdc`（DevEco Studio 或 HarmonyOS SDK 自带）
 3. 手机开启「USB 调试」并授权本机
-4. 双击 `DroidStudioLite-0.1.6.exe`
+4. 双击 `DroidStudioLite-0.1.7.exe`
 
 HarmonyOS 首次通过 HDC 连接时，需要在设备弹窗中点击「信任 / 始终信任」。
 

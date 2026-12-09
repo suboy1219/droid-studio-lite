@@ -21,6 +21,8 @@ const ANDROID_SHORTCUTS = [
   '/system/app'
 ];
 
+const ANDROID_APP_DATA_ROOT = '/sdcard/Android/data';
+
 const HARMONY_SHORTCUTS = [
   '/data/local/tmp',
   '/storage/media/100/local/files/Docs',
@@ -89,6 +91,17 @@ export default function DeviceExplorer({ device, jumpPath, onOpenFile, onNotify 
   const [appActive, setAppActive] = useState(0);
   const appComboRef = useRef<HTMLDivElement>(null);
   const appOptionRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const appRequestRef = useRef(0);
+
+  useEffect(() => {
+    appRequestRef.current += 1;
+    setSandboxBundle(null);
+    setSandboxPicker(false);
+    setAppDropdown(false);
+    setAppFilter('');
+    setAppList([]);
+    setLoadingApps(false);
+  }, [deviceId]);
 
   const filteredApps = useMemo(() => {
     if (appShowAll) return appList;
@@ -120,10 +133,11 @@ export default function DeviceExplorer({ device, jumpPath, onOpenFile, onNotify 
     appOptionRefs.current[appActive]?.scrollIntoView({ block: 'nearest' });
   }, [appActive, appDropdown]);
 
-  const bundle = sandboxBundle ?? undefined;
-  const home = sandboxBundle ? SANDBOX_ROOT : normalHome;
+  const sandboxActive = platform === 'harmony' && Boolean(sandboxBundle);
+  const bundle = sandboxActive ? sandboxBundle ?? undefined : undefined;
+  const home = sandboxActive ? SANDBOX_ROOT : normalHome;
   const shortcuts = useMemo(() => {
-    if (sandboxBundle) {
+    if (sandboxActive) {
       return SANDBOX_SHORTCUTS.map((name) => ({
         label: name,
         path: `${SANDBOX_ROOT}/${name}`
@@ -131,7 +145,7 @@ export default function DeviceExplorer({ device, jumpPath, onOpenFile, onNotify 
     }
     const paths = platform === 'harmony' ? HARMONY_SHORTCUTS : ANDROID_SHORTCUTS;
     return paths.map((path) => ({ label: shortcutLabel(path), path }));
-  }, [sandboxBundle, platform]);
+  }, [sandboxActive, platform]);
 
   const [cwd, setCwd] = useState(home);
   const [entries, setEntries] = useState<RemoteEntry[]>([]);
@@ -150,7 +164,7 @@ export default function DeviceExplorer({ device, jumpPath, onOpenFile, onNotify 
         setEntries([]);
         return;
       }
-      const activeBundle = sandboxBundle ?? undefined;
+      const activeBundle = platform === 'harmony' ? sandboxBundle ?? undefined : undefined;
       const request = ++requestRef.current;
       setLoading(true);
       setError('');
@@ -167,12 +181,20 @@ export default function DeviceExplorer({ device, jumpPath, onOpenFile, onNotify 
         setCwd(dir);
         setPathInput(dir);
         setSelected(null);
-        setError(sandboxError(err, activeBundle));
+        let message = sandboxError(err, activeBundle);
+        if (platform === 'android' && dir.startsWith(`${ANDROID_APP_DATA_ROOT}/`)) {
+          if (/no such file|not found/i.test(message)) {
+            message += '\n提示：该应用可能没有外部数据目录。';
+          } else if (/permission denied|operation not permitted/i.test(message)) {
+            message += '\n提示：部分 Android 版本会限制 adb 访问 /sdcard/Android/data。';
+          }
+        }
+        setError(message);
       } finally {
         if (request === requestRef.current) setLoading(false);
       }
     },
-    [deviceId, sandboxBundle]
+    [deviceId, platform, sandboxBundle]
   );
 
   useEffect(() => {
@@ -185,7 +207,7 @@ export default function DeviceExplorer({ device, jumpPath, onOpenFile, onNotify 
       return;
     }
 
-    if (sandboxBundle) {
+    if (sandboxActive) {
       void load(SANDBOX_ROOT);
       return;
     }
@@ -228,14 +250,14 @@ export default function DeviceExplorer({ device, jumpPath, onOpenFile, onNotify 
     return () => {
       cancelled = true;
     };
-  }, [deviceId, platform, normalHome, sandboxBundle, load]);
+  }, [deviceId, platform, normalHome, sandboxActive, load]);
 
   useEffect(() => {
-    if (jumpPath && !sandboxBundle) void load(jumpPath);
-  }, [jumpPath, sandboxBundle, load]);
+    if (jumpPath && !sandboxActive) void load(jumpPath);
+  }, [jumpPath, sandboxActive, load]);
 
   const crumbs = useMemo(() => {
-    if (sandboxBundle) {
+    if (sandboxActive) {
       const root = SANDBOX_ROOT.replace(/\/+$/, '');
       const relative = cwd.startsWith(root) ? cwd.slice(root.length) : '';
       const parts = relative.split('/').filter(Boolean);
@@ -256,7 +278,7 @@ export default function DeviceExplorer({ device, jumpPath, onOpenFile, onNotify 
       result.push({ label: part, path: acc });
     }
     return result;
-  }, [cwd, sandboxBundle]);
+  }, [cwd, sandboxActive]);
 
   const selectedEntry = entries.find((entry) => entry.path === selected) ?? null;
 
@@ -268,7 +290,7 @@ export default function DeviceExplorer({ device, jumpPath, onOpenFile, onNotify 
   const doRefresh = () => void load(cwd);
 
   const doUp = () => {
-    if (sandboxBundle) {
+    if (sandboxActive) {
       if (cwd === SANDBOX_ROOT) return;
       const parent = parentOf(cwd);
       void load(parent.startsWith(SANDBOX_ROOT) ? parent : SANDBOX_ROOT);
@@ -364,26 +386,51 @@ export default function DeviceExplorer({ device, jumpPath, onOpenFile, onNotify 
     }
     if (sandboxBundle) setAppFilter(sandboxBundle);
     if (appList.length || loadingApps) return;
+    const request = ++appRequestRef.current;
     setLoadingApps(true);
     try {
       const apps = await window.api.listApps(deviceId);
+      if (request !== appRequestRef.current) return;
       setAppList(apps);
-      if (!apps.length) onNotify('未读取到应用列表，可直接输入 bundleName');
+      if (!apps.length) {
+        onNotify(
+          platform === 'android'
+            ? '未读取到应用列表，可直接输入应用包名'
+            : '未读取到应用列表，可直接输入 bundleName'
+        );
+      }
     } catch (err) {
+      if (request !== appRequestRef.current) return;
       onNotify(`读取应用列表失败：${errText(err)}`);
     } finally {
-      setLoadingApps(false);
+      if (request === appRequestRef.current) setLoadingApps(false);
     }
-  }, [sandboxPicker, sandboxBundle, appList.length, loadingApps, deviceId, onNotify]);
+  }, [
+    sandboxPicker,
+    sandboxBundle,
+    appList.length,
+    loadingApps,
+    deviceId,
+    platform,
+    onNotify
+  ]);
 
-  const openSandbox = () => {
+  const openSelectedApp = () => {
     const next = appFilter.trim();
     if (!next) return;
+    if (platform === 'android' && !/^[A-Za-z0-9_]+(?:\.[A-Za-z0-9_]+)*$/.test(next)) {
+      onNotify('包名格式不正确');
+      return;
+    }
     setAppDropdown(false);
-    setSandboxBundle(next);
     setSandboxPicker(false);
     setError('');
     setSelected(null);
+    if (platform === 'android') {
+      void load(`${ANDROID_APP_DATA_ROOT}/${next}`);
+      return;
+    }
+    setSandboxBundle(next);
   };
 
   const exitSandbox = () => {
@@ -396,7 +443,7 @@ export default function DeviceExplorer({ device, jumpPath, onOpenFile, onNotify 
   };
 
   const submitPath = () => {
-    if (sandboxBundle) {
+    if (sandboxActive) {
       void load(normalizeSandboxPath(pathInput));
       return;
     }
@@ -408,20 +455,35 @@ export default function DeviceExplorer({ device, jumpPath, onOpenFile, onNotify 
     return <div className="explorer-empty">连接设备后可浏览文件</div>;
   }
 
+  const androidAppActive =
+    platform === 'android' && cwd.startsWith(`${ANDROID_APP_DATA_ROOT}/`);
+  const appPickerActive = sandboxActive || androidAppActive;
+  const appPickerTitle = platform === 'android' ? '应用目录' : '应用沙箱';
+  const appPickerHint = platform === 'android' ? '外部数据' : '仅 debug 签名';
+  const appPlaceholder =
+    platform === 'android' ? '输入或选择应用包名' : '输入或选择 bundleName';
+  const appEmptyHint = platform === 'android' ? '可直接输入应用包名' : '可直接输入 bundleName';
+  const appTip =
+    platform === 'android'
+      ? '跳转到 /sdcard/Android/data/<包名>；非 root 无法访问 /data/data 私有目录。'
+      : 'release 应用不可访问；debug 应用的缓存通常在 cache 目录。';
+
   return (
     <div className="explorer-inner">
       <div className="explorer-head">
         <div className="explorer-title">Device Explorer</div>
         <div className="explorer-tools">
-          {platform === 'harmony' && (
-            <button
-              className={`icon-btn ${sandboxBundle ? 'icon-active' : ''}`}
-              onClick={() => void toggleSandboxPicker()}
-              title="浏览应用沙箱（仅 debug 签名）"
-            >
-              📦
-            </button>
-          )}
+          <button
+            className={`icon-btn ${appPickerActive ? 'icon-active' : ''}`}
+            onClick={() => void toggleSandboxPicker()}
+            title={
+              platform === 'android'
+                ? '浏览应用数据目录（/sdcard/Android/data）'
+                : '浏览应用沙箱（仅 debug 签名）'
+            }
+          >
+            📦
+          </button>
           <button className="icon-btn" onClick={doUp} title="上一级">
             ↑
           </button>
@@ -445,13 +507,13 @@ export default function DeviceExplorer({ device, jumpPath, onOpenFile, onNotify 
       {sandboxPicker && (
         <div className="sandbox-panel">
           <div className="sandbox-panel-title">
-            <span>应用沙箱</span>
-            <span className="muted">仅 debug 签名</span>
+            <span>{appPickerTitle}</span>
+            <span className="muted">{appPickerHint}</span>
           </div>
           <div className="sandbox-combo" ref={appComboRef}>
             <input
               className="input input-sm"
-              placeholder="输入或选择 bundleName"
+              placeholder={appPlaceholder}
               value={appFilter}
               onChange={(event) => {
                 setAppFilter(event.target.value);
@@ -492,7 +554,7 @@ export default function DeviceExplorer({ device, jumpPath, onOpenFile, onNotify 
                       return;
                     }
                   }
-                  openSandbox();
+                  openSelectedApp();
                 } else if (event.key === 'Escape') {
                   if (appDropdown) setAppDropdown(false);
                   else setSandboxPicker(false);
@@ -560,8 +622,8 @@ export default function DeviceExplorer({ device, jumpPath, onOpenFile, onNotify 
                     {loadingApps
                       ? '读取应用列表…'
                       : appList.length
-                        ? '无匹配应用，可直接输入 bundleName'
-                        : '未读取到应用列表，可直接输入 bundleName'}
+                        ? `无匹配应用，${appEmptyHint}`
+                        : `未读取到应用列表，${appEmptyHint}`}
                   </div>
                 )}
               </div>
@@ -571,17 +633,19 @@ export default function DeviceExplorer({ device, jumpPath, onOpenFile, onNotify 
             <span className="muted">
               {loadingApps ? '读取应用列表…' : `${appList.length} 个已安装应用`}
             </span>
-            <button className="btn btn-sm" onClick={openSandbox} disabled={!appFilter.trim()}>
-              打开沙箱
+            <button
+              className="btn btn-sm"
+              onClick={openSelectedApp}
+              disabled={!appFilter.trim()}
+            >
+              {platform === 'android' ? '打开目录' : '打开沙箱'}
             </button>
           </div>
-          <div className="sandbox-tip">
-            release 应用不可访问；debug 应用的缓存通常在 cache 目录。
-          </div>
+          <div className="sandbox-tip">{appTip}</div>
         </div>
       )}
 
-      {sandboxBundle && (
+      {sandboxActive && sandboxBundle && (
         <div className="sandbox-active">
           <span className="sandbox-badge">APP</span>
           <span className="sandbox-name" title={sandboxBundle}>
@@ -601,7 +665,7 @@ export default function DeviceExplorer({ device, jumpPath, onOpenFile, onNotify 
           onKeyDown={(event) => {
             if (event.key === 'Enter') submitPath();
           }}
-          placeholder={sandboxBundle ? '沙箱路径，如 cache 或 ./data/storage/el2/base' : ''}
+          placeholder={sandboxActive ? '沙箱路径，如 cache 或 ./data/storage/el2/base' : ''}
           spellCheck={false}
         />
       </div>

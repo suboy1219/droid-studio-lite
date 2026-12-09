@@ -37,6 +37,7 @@ No Gradle / Hvigor startup, no project indexing. Open it, read logs, browse devi
 - Supports Android (adb) and HarmonyOS (hdc) devices
 - Browse device directories with path input, breadcrumbs and parent navigation (Android starts at `/sdcard`, HarmonyOS at `/data/local/tmp`)
 - The device selector labels Android / HarmonyOS; switching devices refreshes both the log and file panels
+- Android app data: pick an installed app and jump to `/sdcard/Android/data/<package>`
 - HarmonyOS app sandbox: pick a debug-signed app and browse its `cache` / `files` / `preferences` directories
 - Create folders, upload files to the current directory, download the selected file or folder to a chosen local location, and delete (with confirmation)
 - Double-click a text file to open it in the editor
@@ -48,6 +49,7 @@ No Gradle / Hvigor startup, no project indexing. Open it, read logs, browse devi
 - Package type is inferred from the selected device, so there is no APK/HAP switch
 - Shows download percentage, install phase, and common installation failures
 - Supports HTTP Basic username/password; credentials are used for that download only and are never persisted
+- Remembers the most recently used package URL (one entry only) and prefills it next time
 - Handles credentials embedded in the URL and filenames from `Content-Disposition`; HTML login pages are reported as authentication failures
 
 ### Text editor
@@ -71,7 +73,7 @@ No Gradle / Hvigor startup, no project indexing. Open it, read logs, browse devi
 1. Android: install `adb` (Android SDK Platform-Tools)
 2. HarmonyOS: install `hdc` (bundled with DevEco Studio or the HarmonyOS SDK)
 3. Enable USB debugging on the phone and authorize this machine
-4. Double-click `DroidStudioLite-0.1.6.exe`
+4. Double-click `DroidStudioLite-0.1.7.exe`
 
 The first HDC connection on HarmonyOS requires tapping “Trust / Always trust” on the device.
 

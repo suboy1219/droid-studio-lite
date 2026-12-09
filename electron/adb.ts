@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
-import { makeDeviceId } from './parsers';
+import { makeDeviceId, parseAdbPackages } from './parsers';
 import type { DeviceInfo } from './deviceTypes';
 
 const execFileAsync = promisify(execFile);
@@ -163,4 +163,16 @@ export async function listDevices(userDataDir: string): Promise<DeviceInfo[]> {
     devices.push(info);
   }
   return devices;
+}
+
+export async function listAdbApps(userDataDir: string, serial: string): Promise<string[]> {
+  const result = await adbExec(userDataDir, ['shell', 'pm list packages'], serial, 15000);
+  const detail = `${result.stdout}${result.stderr}`.trim();
+  const failed =
+    result.code !== 0 ||
+    /^(?:error|exception|unknown command|not found|permission denied)/im.test(detail);
+  if (failed) {
+    throw new Error(detail || '读取应用列表失败');
+  }
+  return parseAdbPackages(result.stdout);
 }

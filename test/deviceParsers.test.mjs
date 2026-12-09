@@ -13,6 +13,7 @@ const {
   makeDeviceId,
   modeToOctal,
   normalizePairingCode,
+  parseAdbPackages,
   parseAdbPairResult,
   parseBundleNames,
   parseDeviceAddress,
@@ -39,6 +40,25 @@ test('parses installed bundle names from bm dump output', () => {
     'com.ohos.settings'
   ]);
   assert.deepEqual(parseBundleNames(''), []);
+});
+
+test('parses installed Android package names from pm list output', () => {
+  const output = [
+    'package:com.example.demo',
+    'package:android',
+    'package:com.android.settings',
+    'package:com.example.demo',
+    'package:com.example.bad name',
+    'WARNING: linker: unused',
+    ''
+  ].join('\r\n');
+  assert.deepEqual(parseAdbPackages(output), [
+    'android',
+    'com.android.settings',
+    'com.example.demo'
+  ]);
+  assert.deepEqual(parseAdbPackages(''), []);
+  assert.deepEqual(parseAdbPackages('Error: device offline'), []);
 });
 
 test('parses verbose and plain hdc target lists', () => {
