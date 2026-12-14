@@ -1,5 +1,7 @@
 # Droid Studio Lite
 
+**Droid Studio Lite is a lightweight Windows debugging utility for Android and HarmonyOS, with ADB Logcat, HDC HiLog, device file explorer, text editing and APK/HAP installation.**
+
 官网: [https://suboy1219.github.io/suboy](https://suboy1219.github.io/suboy)
 
 [English](README.en.md) | 简体中文
