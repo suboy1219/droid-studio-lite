@@ -10,7 +10,7 @@ import {
   Tray
 } from 'electron';
 import path from 'node:path';
-import { readFile, writeFile } from 'node:fs/promises';
+import { readFile, stat, writeFile } from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
 import trayIcon16 from './assets/tray-16.png';
 import trayIcon32 from './assets/tray-32.png';
@@ -29,7 +29,11 @@ import {
 } from './deviceConnection';
 import { LogcatSession, clearDeviceLogs } from './logcat';
 import { installApplicationMenu } from './helpMenu';
-import { installPackage } from './packageInstall';
+import {
+  installLocalPackage,
+  installPackage,
+  type InstallProgress
+} from './packageInstall';
 import {
   listDir,
   pullRemote,
@@ -391,6 +395,35 @@ function registerIpc() {
       : listAdbApps(userDataDir, serial);
   });
 
+  ipcMain.handle('packages:pick', async (_event, platform: 'android' | 'harmony') => {
+    const kind = platform === 'harmony' ? 'hap' : platform === 'android' ? 'apk' : null;
+    if (!kind) throw new Error('请先选择设备');
+
+    const result = await dialog.showOpenDialog({
+      title: `选择本地 .${kind} 安装包`,
+      buttonLabel: '选择',
+      properties: ['openFile'],
+      filters: [
+        {
+          name: kind === 'hap' ? 'HarmonyOS 安装包 (*.hap)' : 'Android 安装包 (*.apk)',
+          extensions: [kind]
+        },
+        { name: '所有文件', extensions: ['*'] }
+      ]
+    });
+    if (result.canceled || !result.filePaths[0]) return null;
+
+    const filePath = result.filePaths[0];
+    let info;
+    try {
+      info = await stat(filePath);
+    } catch {
+      throw new Error('无法读取所选安装包');
+    }
+    if (!info.isFile()) throw new Error('所选路径不是安装包文件');
+    return { path: filePath, name: path.basename(filePath), bytes: info.size };
+  });
+
   ipcMain.handle(
     'packages:install',
     async (
@@ -398,6 +431,7 @@ function registerIpc() {
       request: {
         deviceId?: string;
         url?: string;
+        filePath?: string;
         username?: string;
         password?: string;
       }
@@ -406,30 +440,43 @@ function registerIpc() {
       if (typeof request?.deviceId !== 'string' || !request.deviceId) {
         throw new Error('请先选择设备');
       }
-      if (typeof request.url !== 'string' || !request.url.trim()) {
-        throw new Error('请输入安装包下载地址');
-      }
+      const filePath = typeof request.filePath === 'string' ? request.filePath.trim() : '';
+      const url = typeof request.url === 'string' ? request.url.trim() : '';
+      if (!filePath && !url) throw new Error('请选择本地安装包或填写安装包下载地址');
+      if (filePath && url) throw new Error('请只选择一种安装方式');
 
       const { platform, serial } = parseDeviceId(request.deviceId);
       packageInstallInFlight = true;
       try {
+        const onProgress = (progress: InstallProgress) => {
+          try {
+            if (!event.sender.isDestroyed()) {
+              event.sender.send('packages:installProgress', progress);
+            }
+          } catch {}
+        };
+        const runCommand = (args: string[], timeoutMs: number) =>
+          platform === 'harmony'
+            ? hdcExec(userDataDir, args, serial, timeoutMs)
+            : adbExec(userDataDir, args, serial, timeoutMs);
+
+        if (filePath) {
+          return await installLocalPackage({
+            platform,
+            filePath,
+            onProgress,
+            runCommand
+          });
+        }
+
         return await installPackage({
           platform,
-          url: request.url,
+          url,
           username: typeof request.username === 'string' ? request.username : undefined,
           password: typeof request.password === 'string' ? request.password : undefined,
           tempDir: path.join(app.getPath('temp'), 'droid-studio-lite'),
-          onProgress: (progress) => {
-            try {
-              if (!event.sender.isDestroyed()) {
-                event.sender.send('packages:installProgress', progress);
-              }
-            } catch {}
-          },
-          runCommand: (args, timeoutMs) =>
-            platform === 'harmony'
-              ? hdcExec(userDataDir, args, serial, timeoutMs)
-              : adbExec(userDataDir, args, serial, timeoutMs)
+          onProgress,
+          runCommand
         });
       } finally {
         packageInstallInFlight = false;

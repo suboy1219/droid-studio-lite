@@ -2,11 +2,13 @@ import type {
   AdbStatus,
   DeviceActionResult,
   DeviceInfo,
+  DevicePlatform,
   EditorTab,
   HdcStatus,
   InstallPackageRequest,
   InstallProgress,
   InstallResult,
+  LocalPackageFile,
   LogEntry,
   RemoteEntry,
   WirelessConnectRequest
@@ -27,6 +29,7 @@ declare global {
       disconnectDevice(deviceId: string): Promise<DeviceActionResult>;
       resumeDevice(deviceId: string): Promise<DeviceActionResult>;
       listApps(deviceId: string): Promise<string[]>;
+      pickInstallPackage(platform: DevicePlatform): Promise<LocalPackageFile | null>;
       installPackage(request: InstallPackageRequest): Promise<InstallResult>;
       onInstallProgress(callback: (progress: InstallProgress) => void): () => void;
       onDevices(callback: (devices: DeviceInfo[]) => void): () => void;

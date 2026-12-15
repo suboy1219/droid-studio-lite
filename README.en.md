@@ -45,8 +45,10 @@ No Gradle / Hvigor startup, no project indexing. Open it, read logs, browse devi
 
 ### Install APK / HAP
 
-- Download and replace-install onto the current device: `adb install -r` on Android, `hdc install -r` on HarmonyOS
-- Package type is inferred from the selected device, so there is no APK/HAP switch
+- Two sources: pick a local `.apk` / `.hap` file or download one from a URL, then replace-install it onto the current device
+- Local files are passed directly to `adb` / `hdc` without copying, modifying or deleting them, and do not require a network connection
+- Package type is inferred from the selected device, so there is no APK/HAP switch; replace-install uses `adb install -r` / `hdc install -r`
+- Local files are validated for extension, existence, ZIP header, size limit and device platform compatibility
 - Shows download percentage, install phase, and common installation failures
 - Supports HTTP Basic username/password; credentials are used for that download only and are never persisted
 - Remembers the most recently used package URL (one entry only) and prefills it next time
@@ -73,7 +75,7 @@ No Gradle / Hvigor startup, no project indexing. Open it, read logs, browse devi
 1. Android: install `adb` (Android SDK Platform-Tools)
 2. HarmonyOS: install `hdc` (bundled with DevEco Studio or the HarmonyOS SDK)
 3. Enable USB debugging on the phone and authorize this machine
-4. Double-click `DroidStudioLite-0.1.7.exe`
+4. Double-click `DroidStudioLite-0.1.8.exe`
 
 The first HDC connection on HarmonyOS requires tapping “Trust / Always trust” on the device.
 

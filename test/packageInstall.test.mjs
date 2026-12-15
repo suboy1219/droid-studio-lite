@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -17,6 +17,7 @@ const {
   displayPackageName,
   filenameFromDisposition,
   inferPackageKind,
+  installLocalPackage,
   installPackage,
   parseInstallOutput,
   resolveDownloadUrl
@@ -226,5 +227,93 @@ test('reports authentication, HTML login page and package mismatch errors', asyn
   await assert.rejects(
     installPackage({ ...common, url: `${baseUrl}/wrong.apk` }),
     /当前设备需要 \.hap/
+  );
+});
+
+test('installs a local package directly without modifying or deleting it', async () => {
+  const localPath = path.join(root, 'local app.apk');
+  await writeFile(localPath, packageBytes);
+  const progress = [];
+  let installedArgs = [];
+
+  const result = await installLocalPackage({
+    platform: 'android',
+    filePath: localPath,
+    onProgress: (item) => progress.push(item),
+    runCommand: async (args) => {
+      installedArgs = args;
+      return { stdout: 'Performing Streamed Install\nSuccess', stderr: '', code: 0 };
+    }
+  });
+
+  assert.equal(result.ok, true);
+  assert.equal(result.kind, 'apk');
+  assert.equal(result.fileName, 'local app.apk');
+  assert.equal(result.bytes, packageBytes.length);
+  assert.deepEqual(installedArgs, ['install', '-r', localPath]);
+  assert.deepEqual(progress, [{ phase: 'installing' }]);
+  assert.equal(existsSync(localPath), true);
+  assert.equal((await readFile(localPath)).equals(packageBytes), true);
+});
+
+test('installs a local HAP package on HarmonyOS', async () => {
+  const localPath = path.join(root, 'harmony-local.hap');
+  await writeFile(localPath, packageBytes);
+  let installedArgs = [];
+
+  const result = await installLocalPackage({
+    platform: 'harmony',
+    filePath: localPath,
+    runCommand: async (args) => {
+      installedArgs = args;
+      return { stdout: 'install bundle successfully.', stderr: '', code: 0 };
+    }
+  });
+
+  assert.equal(result.kind, 'hap');
+  assert.equal(result.fileName, 'harmony-local.hap');
+  assert.deepEqual(installedArgs, ['install', '-r', localPath]);
+});
+
+test('validates local package kind, existence, size and zip header', async () => {
+  const common = {
+    platform: 'android',
+    runCommand: async () => {
+      throw new Error('installation must not start');
+    }
+  };
+
+  const hapPath = path.join(root, 'local.hap');
+  await writeFile(hapPath, packageBytes);
+  await assert.rejects(
+    installLocalPackage({ ...common, filePath: hapPath }),
+    /当前设备需要 \.apk/
+  );
+
+  const unknownPath = path.join(root, 'local.zip');
+  await writeFile(unknownPath, packageBytes);
+  await assert.rejects(
+    installLocalPackage({ ...common, filePath: unknownPath }),
+    /请选择 \.apk/
+  );
+
+  await assert.rejects(
+    installLocalPackage({ ...common, filePath: path.join(root, 'missing.apk') }),
+    /找不到/
+  );
+  await assert.rejects(
+    installLocalPackage({ ...common, filePath: 'relative.apk' }),
+    /绝对路径/
+  );
+
+  const emptyPath = path.join(root, 'empty.apk');
+  await writeFile(emptyPath, Buffer.alloc(0));
+  await assert.rejects(installLocalPackage({ ...common, filePath: emptyPath }), /为空/);
+
+  const invalidPath = path.join(root, 'invalid.apk');
+  await writeFile(invalidPath, 'not a zip package');
+  await assert.rejects(
+    installLocalPackage({ ...common, filePath: invalidPath }),
+    /不是有效的 APK\/HAP/
   );
 });

@@ -489,7 +489,7 @@ export default function App() {
             className="btn"
             onClick={() => setInstallOpen(true)}
             disabled={!currentDevice}
-            title="从 URL 安装 APK / HAP 到当前设备"
+            title="从本地文件或 URL 安装 APK / HAP 到当前设备"
           >
             安装
           </button>

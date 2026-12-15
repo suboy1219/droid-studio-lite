@@ -3,8 +3,10 @@ import type { FormEvent } from 'react';
 import type {
   DeviceInfo,
   InstallPackageKind,
+  InstallPackageRequest,
   InstallProgress,
-  InstallResult
+  InstallResult,
+  LocalPackageFile
 } from '../types';
 import { redact } from '../lib/redact';
 import { cacheInstallUrl, loadCachedInstallUrl } from '../lib/installUrlCache';
@@ -16,6 +18,7 @@ interface Props {
 }
 
 type Phase = 'idle' | 'downloading' | 'installing' | 'done' | 'error';
+type InstallSource = 'local' | 'url';
 
 function errText(error: unknown) {
   const message = error instanceof Error ? error.message : String(error ?? '未知错误');
@@ -30,7 +33,9 @@ function formatBytes(bytes: number) {
 }
 
 export default function InstallPackageDialog({ device, onClose, onNotify }: Props) {
+  const [source, setSource] = useState<InstallSource>('local');
   const [url, setUrl] = useState(loadCachedInstallUrl);
+  const [localFile, setLocalFile] = useState<LocalPackageFile | null>(null);
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -40,6 +45,7 @@ export default function InstallPackageDialog({ device, onClose, onNotify }: Prop
   const [error, setError] = useState('');
   const [result, setResult] = useState<InstallResult | null>(null);
   const urlRef = useRef<HTMLInputElement>(null);
+  const pickRef = useRef<HTMLButtonElement>(null);
 
   const kind: InstallPackageKind | null = device
     ? device.platform === 'harmony'
@@ -47,6 +53,7 @@ export default function InstallPackageDialog({ device, onClose, onNotify }: Prop
       : 'apk'
     : null;
   const deviceReady = device?.state === 'device';
+  const lastKindRef = useRef(kind);
 
   const close = useCallback(() => {
     if (busy) return;
@@ -55,7 +62,6 @@ export default function InstallPackageDialog({ device, onClose, onNotify }: Prop
   }, [busy, result, onNotify, onClose]);
 
   useEffect(() => {
-    urlRef.current?.focus();
     const off = window.api.onInstallProgress((next) => {
       setProgress(next);
       setPhase(next.phase);
@@ -64,12 +70,52 @@ export default function InstallPackageDialog({ device, onClose, onNotify }: Prop
   }, []);
 
   useEffect(() => {
+    if (busy) return;
+    if (source === 'url') urlRef.current?.focus();
+    else pickRef.current?.focus();
+  }, [source]);
+
+  useEffect(() => {
+    if (lastKindRef.current && kind && lastKindRef.current !== kind) {
+      setLocalFile(null);
+      setError('');
+    }
+    lastKindRef.current = kind;
+  }, [kind]);
+
+  useEffect(() => {
     const handler = (event: KeyboardEvent) => {
       if (event.key === 'Escape' && !busy) close();
     };
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
   }, [close]);
+
+  const pickLocalFile = async () => {
+    if (busy || result || !device || !kind) return;
+    setError('');
+    try {
+      const picked = await window.api.pickInstallPackage(device.platform);
+      if (!picked) return;
+      const name = picked.name.toLowerCase();
+      if (!name.endsWith(`.${kind}`)) {
+        const actualKind = name.endsWith('.hap')
+          ? 'hap'
+          : name.endsWith('.apk')
+            ? 'apk'
+            : null;
+        setError(
+          actualKind
+            ? `当前设备需要 .${kind} 安装包，但选择的文件是 .${actualKind}。请切换到对应设备或更换文件。`
+            : `请选择 .${kind} 安装包。`
+        );
+        return;
+      }
+      setLocalFile(picked);
+    } catch (err) {
+      setError(errText(err));
+    }
+  };
 
   const submit = async (event?: FormEvent) => {
     event?.preventDefault();
@@ -85,26 +131,47 @@ export default function InstallPackageDialog({ device, onClose, onNotify }: Prop
       setError('当前设备未就绪，请确认 USB 调试已授权且设备在线。');
       return;
     }
-    if (!url.trim()) {
-      setError('请输入安装包下载地址。');
-      urlRef.current?.focus();
-      return;
-    }
 
-    cacheInstallUrl(url);
-    setBusy(true);
-    setPhase('downloading');
-    setProgress({ phase: 'downloading', received: 0, total: null });
-    try {
-      const installed = await window.api.installPackage({
+    const fromUrl = source === 'url';
+    let request: InstallPackageRequest;
+    if (fromUrl) {
+      if (!url.trim()) {
+        setError('请输入安装包下载地址。');
+        urlRef.current?.focus();
+        return;
+      }
+      cacheInstallUrl(url);
+      request = {
         deviceId: device.id,
         url: url.trim(),
         username: username.trim() || undefined,
         password: password || undefined
-      });
+      };
+    } else {
+      if (!localFile) {
+        setError(`请选择本地 .${kind ?? 'apk'} 安装包。`);
+        pickRef.current?.focus();
+        return;
+      }
+      request = {
+        deviceId: device.id,
+        filePath: localFile.path
+      };
+    }
+
+    setBusy(true);
+    if (fromUrl) {
+      setPhase('downloading');
+      setProgress({ phase: 'downloading', received: 0, total: null });
+    } else {
+      setPhase('installing');
+      setProgress({ phase: 'installing' });
+    }
+    try {
+      const installed = await window.api.installPackage(request);
       setResult(installed);
       setPhase('done');
-      setPassword('');
+      if (fromUrl) setPassword('');
     } catch (err) {
       setError(errText(err));
       setPhase('error');
@@ -151,7 +218,9 @@ export default function InstallPackageDialog({ device, onClose, onNotify }: Prop
             <h2 className="install-title" id="install-dialog-title">
               安装 APK / HAP
             </h2>
-            <div className="install-subtitle">从 URL 下载并覆盖安装到当前设备</div>
+            <div className="install-subtitle">
+              选择本地安装包，或从 URL 下载后覆盖安装到当前设备
+            </div>
           </div>
           <button
             type="button"
@@ -181,7 +250,7 @@ export default function InstallPackageDialog({ device, onClose, onNotify }: Prop
               <span className="install-target-meta">
                 {device
                   ? redact(device.serial)
-                  : '连接设备后即可下载并安装'}
+                  : '连接设备后即可选择或下载安装包'}
               </span>
             </div>
             {kind && <span className="install-kind">{kind.toUpperCase()}</span>}
@@ -193,82 +262,144 @@ export default function InstallPackageDialog({ device, onClose, onNotify }: Prop
             </div>
           )}
 
-          <label className="install-field">
-            <span className="install-label">
-              安装包 URL <span className="install-required">*</span>
-            </span>
-            <input
-              ref={urlRef}
-              className="input install-input"
-              value={url}
-              onChange={(event) => {
-                setUrl(event.target.value);
+          <div className="segmented install-source" role="group" aria-label="安装来源">
+            <button
+              type="button"
+              className={source === 'local' ? 'active' : ''}
+              onClick={() => {
+                setSource('local');
                 setError('');
               }}
-              placeholder={
-                kind === 'hap'
-                  ? 'https://example.com/builds/app.hap'
-                  : 'https://example.com/builds/app.apk'
-              }
               disabled={busy || Boolean(result)}
-              spellCheck={false}
-              autoComplete="off"
-            />
-            <span className="install-hint">
-              {`URL 需直接返回安装包；扩展名或 Content-Disposition 应包含 .${
-                kind ?? 'apk'
-              }。会自动记住最近一次使用的 URL（仅一条），不保存认证信息。`}
-            </span>
-          </label>
+            >
+              本地文件
+            </button>
+            <button
+              type="button"
+              className={source === 'url' ? 'active' : ''}
+              onClick={() => {
+                setSource('url');
+                setError('');
+              }}
+              disabled={busy || Boolean(result)}
+            >
+              下载 URL
+            </button>
+          </div>
 
-          <section className="install-auth">
-            <div className="install-section-head">
-              <span>下载认证</span>
-              <span className="muted">可选 · HTTP Basic</span>
+          {source === 'local' ? (
+            <div className="install-field">
+              <span className="install-label">
+                本地安装包 <span className="install-required">*</span>
+              </span>
+              <div className="install-local-row">
+                <div
+                  className={`install-local-file ${localFile ? 'selected' : ''}`}
+                  title={localFile?.path}
+                >
+                  <span className="install-local-name">
+                    {localFile ? localFile.name : '尚未选择文件'}
+                  </span>
+                  <span className="install-local-meta">
+                    {localFile
+                      ? `${formatBytes(localFile.bytes)} · ${localFile.path}`
+                      : `支持 .${kind ?? 'apk'} 安装包`}
+                  </span>
+                </div>
+                <button
+                  ref={pickRef}
+                  type="button"
+                  className="btn"
+                  onClick={() => void pickLocalFile()}
+                  disabled={busy || Boolean(result) || !device}
+                >
+                  {localFile ? '更换文件…' : '选择文件…'}
+                </button>
+              </div>
+              <span className="install-hint">
+                {`仅支持当前设备对应的 .${kind ?? 'apk'} 文件；直接使用本地文件安装，不会修改或删除原文件。`}
+              </span>
             </div>
-            <div className="install-auth-grid">
+          ) : (
+            <>
               <label className="install-field">
-                <span className="install-label">用户名</span>
+                <span className="install-label">
+                  安装包 URL <span className="install-required">*</span>
+                </span>
                 <input
-                  className="input"
-                  value={username}
+                  ref={urlRef}
+                  className="input install-input"
+                  value={url}
                   onChange={(event) => {
-                    setUsername(event.target.value);
+                    setUrl(event.target.value);
                     setError('');
                   }}
+                  placeholder={
+                    kind === 'hap'
+                      ? 'https://example.com/builds/app.hap'
+                      : 'https://example.com/builds/app.apk'
+                  }
                   disabled={busy || Boolean(result)}
                   spellCheck={false}
                   autoComplete="off"
                 />
+                <span className="install-hint">
+                  {`URL 需直接返回安装包；扩展名或 Content-Disposition 应包含 .${
+                    kind ?? 'apk'
+                  }。会自动记住最近一次使用的 URL（仅一条），不保存认证信息。`}
+                </span>
               </label>
-              <label className="install-field">
-                <span className="install-label">密码</span>
-                <input
-                  className="input"
-                  type={showPassword ? 'text' : 'password'}
-                  value={password}
-                  onChange={(event) => {
-                    setPassword(event.target.value);
-                    setError('');
-                  }}
-                  disabled={busy || Boolean(result)}
-                  autoComplete="off"
-                />
-              </label>
-            </div>
-            <label className="install-check">
-              <input
-                type="checkbox"
-                checked={showPassword}
-                onChange={(event) => setShowPassword(event.target.checked)}
-                disabled={busy || Boolean(result)}
-              />
-              显示密码
-            </label>
-            <span className="install-hint">
-              凭据仅用于本次下载，不会保存。Jenkins 等系统可将 API Token 作为密码。
-            </span>
-          </section>
+
+              <section className="install-auth">
+                <div className="install-section-head">
+                  <span>下载认证</span>
+                  <span className="muted">可选 · HTTP Basic</span>
+                </div>
+                <div className="install-auth-grid">
+                  <label className="install-field">
+                    <span className="install-label">用户名</span>
+                    <input
+                      className="input"
+                      value={username}
+                      onChange={(event) => {
+                        setUsername(event.target.value);
+                        setError('');
+                      }}
+                      disabled={busy || Boolean(result)}
+                      spellCheck={false}
+                      autoComplete="off"
+                    />
+                  </label>
+                  <label className="install-field">
+                    <span className="install-label">密码</span>
+                    <input
+                      className="input"
+                      type={showPassword ? 'text' : 'password'}
+                      value={password}
+                      onChange={(event) => {
+                        setPassword(event.target.value);
+                        setError('');
+                      }}
+                      disabled={busy || Boolean(result)}
+                      autoComplete="off"
+                    />
+                  </label>
+                </div>
+                <label className="install-check">
+                  <input
+                    type="checkbox"
+                    checked={showPassword}
+                    onChange={(event) => setShowPassword(event.target.checked)}
+                    disabled={busy || Boolean(result)}
+                  />
+                  显示密码
+                </label>
+                <span className="install-hint">
+                  凭据仅用于本次下载，不会保存。Jenkins 等系统可将 API Token 作为密码。
+                </span>
+              </section>
+            </>
+          )}
 
           {(busy || result) && (
             <div className={`install-progress ${phase}`} aria-live="polite">
@@ -327,9 +458,13 @@ export default function InstallPackageDialog({ device, onClose, onNotify }: Prop
             <button
               type="submit"
               className="btn btn-primary"
-              disabled={busy || !deviceReady || !url.trim()}
+              disabled={
+                busy ||
+                !deviceReady ||
+                (source === 'local' ? !localFile : !url.trim())
+              }
             >
-              {busy ? '处理中…' : '下载并安装'}
+              {busy ? '处理中…' : source === 'local' ? '安装到设备' : '下载并安装'}
             </button>
           )}
         </footer>

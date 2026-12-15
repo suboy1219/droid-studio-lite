@@ -36,6 +36,15 @@ export interface PackageInstallOptions {
   installTimeoutMs?: number;
 }
 
+export interface LocalPackageInstallOptions {
+  platform: 'android' | 'harmony';
+  filePath: string;
+  runCommand: CommandRunner;
+  onProgress?: (progress: InstallProgress) => void;
+  maxBytes?: number;
+  installTimeoutMs?: number;
+}
+
 interface CommandResult {
   stdout: string;
   stderr: string;
@@ -241,7 +250,10 @@ export function parseInstallOutput(
   };
 }
 
-async function assertZipPackage(filePath: string) {
+async function assertZipPackage(
+  filePath: string,
+  source: 'download' | 'local' = 'download'
+) {
   const handle = await open(filePath, 'r');
   try {
     const header = Buffer.alloc(4);
@@ -255,12 +267,99 @@ async function assertZipPackage(filePath: string) {
         (header[2] === 0x07 && header[3] === 0x08));
     if (!zip) {
       throw new Error(
-        '下载内容不是有效的 APK/HAP 安装包。请确认 URL 返回的是安装包，而不是登录页或错误信息。'
+        source === 'local'
+          ? '所选文件不是有效的 APK/HAP 安装包，请确认选择的是完整的安装包文件。'
+          : '下载内容不是有效的 APK/HAP 安装包。请确认 URL 返回的是安装包，而不是登录页或错误信息。'
       );
     }
   } finally {
     await handle.close();
   }
+}
+
+function localPackageKind(filePath: string): InstallPackageKind | null {
+  const ext = path.extname(filePath).toLowerCase();
+  if (ext === '.apk') return 'apk';
+  if (ext === '.hap') return 'hap';
+  return null;
+}
+
+async function runPackageInstall(options: {
+  platform: 'android' | 'harmony';
+  kind: InstallPackageKind;
+  filePath: string;
+  fileName: string;
+  bytes: number;
+  runCommand: CommandRunner;
+  onProgress?: (progress: InstallProgress) => void;
+  installTimeoutMs?: number;
+}): Promise<PackageInstallResult> {
+  options.onProgress?.({ phase: 'installing' });
+  const command = await options.runCommand(
+    ['install', '-r', options.filePath],
+    options.installTimeoutMs ?? DEFAULT_INSTALL_TIMEOUT
+  );
+  const result = parseInstallOutput(
+    options.platform,
+    command.code,
+    command.stdout,
+    command.stderr
+  );
+  if (!result.ok) throw new Error(result.message ?? '安装失败');
+
+  return {
+    ok: true,
+    kind: options.kind,
+    fileName: options.fileName,
+    bytes: options.bytes,
+    output: result.output
+  };
+}
+
+export async function installLocalPackage(
+  options: LocalPackageInstallOptions
+): Promise<PackageInstallResult> {
+  const rawPath = typeof options.filePath === 'string' ? options.filePath.trim() : '';
+  if (!rawPath) throw new Error('请选择本地安装包');
+  if (!path.isAbsolute(rawPath)) {
+    throw new Error('安装包路径必须是绝对路径，请重新选择文件。');
+  }
+
+  const kind = packageKindForPlatform(options.platform);
+  const actualKind = localPackageKind(rawPath);
+  if (!actualKind) {
+    throw new Error(`请选择 .${kind} 安装包（仅支持 .apk / .hap 文件）。`);
+  }
+  if (actualKind !== kind) {
+    throw new Error(
+      `当前设备需要 .${kind} 安装包，但选择的文件是 .${actualKind}。请切换到对应设备或更换文件。`
+    );
+  }
+
+  const filePath = path.resolve(rawPath);
+  let fileStat;
+  try {
+    fileStat = await stat(filePath);
+  } catch {
+    throw new Error('找不到所选的安装包文件，请确认文件仍在原位置后重新选择。');
+  }
+  if (!fileStat.isFile()) throw new Error('所选路径不是安装包文件，请重新选择。');
+  if (!fileStat.size) throw new Error('安装包为空，无法安装。');
+
+  const maxBytes = options.maxBytes ?? DEFAULT_MAX_BYTES;
+  if (fileStat.size > maxBytes) throw new Error('安装包超过 4 GB，无法安装。');
+  await assertZipPackage(filePath, 'local');
+
+  return runPackageInstall({
+    platform: options.platform,
+    kind,
+    filePath,
+    fileName: path.basename(filePath),
+    bytes: fileStat.size,
+    runCommand: options.runCommand,
+    onProgress: options.onProgress,
+    installTimeoutMs: options.installTimeoutMs
+  });
 }
 
 export async function installPackage(
@@ -282,7 +381,7 @@ export async function installPackage(
       signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT),
       headers: {
         Accept: 'application/octet-stream, application/vnd.android.package-archive, */*',
-        'User-Agent': 'DroidStudioLite/0.1.7',
+        'User-Agent': 'DroidStudioLite/0.1.8',
         ...(authorization ? { Authorization: authorization } : {})
       }
     });
@@ -367,26 +466,16 @@ export async function installPackage(
     if (!fileStat.size) throw new Error('下载失败：安装包为空。');
     await assertZipPackage(localPath);
 
-    options.onProgress?.({ phase: 'installing' });
-    const command = await options.runCommand(
-      ['install', '-r', localPath],
-      options.installTimeoutMs ?? DEFAULT_INSTALL_TIMEOUT
-    );
-    const result = parseInstallOutput(
-      options.platform,
-      command.code,
-      command.stdout,
-      command.stderr
-    );
-    if (!result.ok) throw new Error(result.message ?? '安装失败');
-
-    return {
-      ok: true,
+    return await runPackageInstall({
+      platform: options.platform,
       kind,
+      filePath: localPath,
       fileName,
       bytes: fileStat.size,
-      output: result.output
-    };
+      runCommand: options.runCommand,
+      onProgress: options.onProgress,
+      installTimeoutMs: options.installTimeoutMs
+    });
   } finally {
     await rm(localPath, { force: true }).catch(() => undefined);
   }

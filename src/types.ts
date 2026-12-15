@@ -73,9 +73,16 @@ export type InstallPackageKind = 'apk' | 'hap';
 
 export interface InstallPackageRequest {
   deviceId: string;
-  url: string;
+  url?: string;
+  filePath?: string;
   username?: string;
   password?: string;
+}
+
+export interface LocalPackageFile {
+  path: string;
+  name: string;
+  bytes: number;
 }
 
 export interface InstallProgress {

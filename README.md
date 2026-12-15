@@ -49,8 +49,10 @@
 
 ### 安装 APK / HAP
 
-- 从 URL 下载并覆盖安装到当前设备：Android 使用 `adb install -r`，HarmonyOS 使用 `hdc install -r`
-- 安装包类型由当前设备自动判断，不需要手动选择 APK / HAP
+- 支持“本地文件”和“下载 URL”两种方式：选择本地 `.apk` / `.hap` 直接安装，或从 URL 下载后覆盖安装到当前设备
+- 本地文件直接传给 `adb` / `hdc`，不会复制、修改或删除原文件，也无需网络
+- 安装包类型由当前设备自动判断，不需要手动选择 APK / HAP；覆盖安装使用 `adb install -r` / `hdc install -r`
+- 本地文件会校验扩展名、文件存在性、ZIP 文件头、大小上限与设备平台是否匹配
 - 显示下载百分比、安装阶段和常见安装失败原因
 - 支持 HTTP Basic 用户名 / 密码；凭据仅用于本次下载，不会写入配置
 - 自动记住最近一次使用的安装包 URL（仅保留一条），下次打开安装窗口时直接填入
@@ -77,7 +79,7 @@
 1. Android：确保本机已安装 `adb`（Android SDK Platform-Tools）
 2. HarmonyOS：确保本机已安装 `hdc`（DevEco Studio 或 HarmonyOS SDK 自带）
 3. 手机开启「USB 调试」并授权本机
-4. 双击 `DroidStudioLite-0.1.7.exe`
+4. 双击 `DroidStudioLite-0.1.8.exe`
 
 HarmonyOS 首次通过 HDC 连接时，需要在设备弹窗中点击「信任 / 始终信任」。
 

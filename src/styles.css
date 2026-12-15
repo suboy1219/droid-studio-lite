@@ -1233,6 +1233,16 @@ button {
   padding: 16px 18px 18px;
 }
 
+.install-source {
+  align-self: stretch;
+}
+
+.install-source button {
+  flex: 1;
+  padding: 7px 12px;
+  font-size: 12px;
+}
+
 .install-target {
   display: flex;
   align-items: center;
@@ -1313,6 +1323,51 @@ button {
   color: var(--muted);
   font-size: 11px;
   line-height: 1.5;
+}
+
+.install-local-row {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.install-local-file {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+  min-width: 0;
+  padding: 7px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--panel-2);
+}
+
+.install-local-file.selected {
+  border-color: rgba(76, 175, 114, 0.4);
+}
+
+.install-local-name {
+  overflow: hidden;
+  font-size: 12px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.install-local-file:not(.selected) .install-local-name {
+  color: var(--muted);
+  font-weight: 400;
+}
+
+.install-local-meta {
+  overflow: hidden;
+  color: var(--muted);
+  font-family: Consolas, 'Cascadia Mono', monospace;
+  font-size: 10.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .install-auth {

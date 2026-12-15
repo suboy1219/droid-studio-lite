@@ -22,9 +22,12 @@ const api = {
     ipcRenderer.invoke('devices:disconnect', deviceId),
   resumeDevice: (deviceId: string) => ipcRenderer.invoke('devices:resume', deviceId),
   listApps: (deviceId: string) => ipcRenderer.invoke('apps:list', deviceId),
+  pickInstallPackage: (platform: 'android' | 'harmony') =>
+    ipcRenderer.invoke('packages:pick', platform),
   installPackage: (request: {
     deviceId: string;
-    url: string;
+    url?: string;
+    filePath?: string;
     username?: string;
     password?: string;
   }) => ipcRenderer.invoke('packages:install', request),
